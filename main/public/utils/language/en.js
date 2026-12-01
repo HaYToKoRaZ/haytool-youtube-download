@@ -1324,5 +1324,14 @@ export const en = {
   queue_play_after_title: "Automatically open and play this video in the built-in player once download finishes",
   toast_play_after_enabled: "Will auto-play after download: \"{title}\"",
   toast_play_after_disabled: "Auto-play after download cancelled.",
-  toast_play_after_starting: "Download complete — playing: \"{title}\""
+  toast_play_after_starting: "Download complete — playing: \"{title}\"",
+  label_seek_preview: "Seekbar Frame Preview",
+  desc_seek_preview: "Show video frame preview when hovering the seekbar",
+  sb_cat_sponsor: "Sponsor",
+  sb_cat_selfpromo: "Self-Promo",
+  sb_cat_interaction: "Interaction",
+  sb_cat_intro: "Intro",
+  sb_cat_outro: "Outro",
+  sb_cat_preview: "Preview",
+  sb_cat_music_offtopic: "Non-Music"
 };

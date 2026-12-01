@@ -1323,5 +1323,14 @@ export const es = {
   queue_play_after_title: "Abrir y reproducir automáticamente este vídeo en el reproductor integrado al finalizar la descarga",
   toast_play_after_enabled: "Se reproducirá automáticamente al finalizar: \"{title}\"",
   toast_play_after_disabled: "Reproducción automática cancelada.",
-  toast_play_after_starting: "Descarga completada — reproduciendo: \"{title}\""
+  toast_play_after_starting: "Descarga completada — reproduciendo: \"{title}\"",
+  label_seek_preview: "Vista Previa en Barra de Progreso",
+  desc_seek_preview: "Mostrar fotograma del vídeo al pasar por la barra de tiempo",
+  sb_cat_sponsor: "Patrocinio",
+  sb_cat_selfpromo: "Autopromo",
+  sb_cat_interaction: "Interacción",
+  sb_cat_intro: "Intro",
+  sb_cat_outro: "Outro",
+  sb_cat_preview: "Avance",
+  sb_cat_music_offtopic: "Sin música"
 };

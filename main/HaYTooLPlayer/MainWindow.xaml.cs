@@ -483,7 +483,9 @@ namespace HaYTooLPlayer
                             {
                                 if (path == "REFRESH_COOKIES" || path == "--silent-cookie-refresh")
                                 {
-                                    OpenYouTubeCookieWindow("https://www.youtube.com", true);
+                                    // Gizli 2. WebView2 penceresi açıp tüm youtube.com SPA'sını yüklemek yerine
+                                    // mevcut profilin CookieManager'ından doğrudan sıfır CPU/RAM yüküyle çerezleri senkronize et
+                                    _ = SyncYouTubeCookiesToFileAsync();
                                 }
                                 return;
                             }
@@ -706,8 +708,8 @@ namespace HaYTooLPlayer
                 string userDataFolder = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), profileName);
                 bool useCpuRender = ReadIniSetting("playerGpuMode", "gpu").Equals("cpu", StringComparison.OrdinalIgnoreCase);
                 string browserArgs = useCpuRender
-                    ? "--autoplay-policy=no-user-gesture-required --disk-cache-size=52428800 --disable-gpu --disable-gpu-compositing --disable-accelerated-video-decode"
-                    : "--autoplay-policy=no-user-gesture-required --disk-cache-size=52428800 --enable-gpu-rasterization --enable-zero-copy --ignore-gpu-blocklist";
+                    ? "--autoplay-policy=no-user-gesture-required --disable-gpu --disable-gpu-compositing --disable-accelerated-video-decode"
+                    : "--autoplay-policy=no-user-gesture-required";
                 var options = new Microsoft.Web.WebView2.Core.CoreWebView2EnvironmentOptions(browserArgs);
                 var env = await Microsoft.Web.WebView2.Core.CoreWebView2Environment.CreateAsync(null, userDataFolder, options);
 
@@ -1146,10 +1148,13 @@ namespace HaYTooLPlayer
                 if (!string.IsNullOrEmpty(uri))
                 {
                     Uri targetUri = new Uri(uri);
-                    bool isAuthDomain = targetUri.Host.EndsWith("youtube.com", StringComparison.OrdinalIgnoreCase)
+                    bool isGoogleSearch = targetUri.Host.EndsWith("google.com", StringComparison.OrdinalIgnoreCase)
+                                       && targetUri.AbsolutePath.StartsWith("/search", StringComparison.OrdinalIgnoreCase);
+                    bool isAuthDomain = !isGoogleSearch && (
+                                        targetUri.Host.EndsWith("youtube.com", StringComparison.OrdinalIgnoreCase)
                                      || targetUri.Host.EndsWith("google.com", StringComparison.OrdinalIgnoreCase)
                                      || targetUri.Host.EndsWith("gstatic.com", StringComparison.OrdinalIgnoreCase)
-                                     || targetUri.Host.EndsWith("googleusercontent.com", StringComparison.OrdinalIgnoreCase);
+                                     || targetUri.Host.EndsWith("googleusercontent.com", StringComparison.OrdinalIgnoreCase));
 
                     if (!isAuthDomain)
                     {
@@ -1354,8 +1359,8 @@ namespace HaYTooLPlayer
                             string userDataFolder = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), profileName);
                             bool useCpuRender = ReadIniSetting("playerGpuMode", "gpu").Equals("cpu", StringComparison.OrdinalIgnoreCase);
                 string browserArgs = useCpuRender
-                    ? "--autoplay-policy=no-user-gesture-required --disk-cache-size=52428800 --disable-gpu --disable-gpu-compositing --disable-accelerated-video-decode"
-                    : "--autoplay-policy=no-user-gesture-required --disk-cache-size=52428800 --enable-gpu-rasterization --enable-zero-copy --ignore-gpu-blocklist";
+                    ? "--autoplay-policy=no-user-gesture-required --disable-gpu --disable-gpu-compositing --disable-accelerated-video-decode"
+                    : "--autoplay-policy=no-user-gesture-required";
                 var options = new Microsoft.Web.WebView2.Core.CoreWebView2EnvironmentOptions(browserArgs);
                             var env = await CoreWebView2Environment.CreateAsync(null, userDataFolder, options);
                             await wv.EnsureCoreWebView2Async(env);

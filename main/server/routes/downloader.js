@@ -482,6 +482,16 @@ router.get('/temp-space', localhostOnly, (req, res) => {
   res.json({ success: true, ...getTempSpaceInfo() });
 });
 
+const YTDLP_VERSION_CACHE_TTL_MS = 5 * 60 * 1000;
+let _ytdlpVersionCache = null;
+let _ytdlpVersionCacheAt = 0;
+let _ytdlpVersionInFlight = null;
+
+export function clearYtdlpVersionCache() {
+  _ytdlpVersionCache = null;
+  _ytdlpVersionCacheAt = 0;
+}
+
 // Türkçe Açıklama: Mevcut yt-dlp sürümünü, kanalını (nightly/stable) ve GitHub üzerindeki en güncel sürümleri sorgular ve döner.
 /**
   * Gömülü yt-dlp motorunun yerel sürümünü, kanalını ve uzak sürümleri döndürür.
@@ -489,96 +499,111 @@ router.get('/temp-space', localhostOnly, (req, res) => {
   * @route GET /api/downloader/ytdlp-version
   * @returns {{ version: string, channel: string, latestVersion: string|null, latestNightly: string|null, latestStable: string|null, recentNightly: Array, recentStable: Array }}
   */
-router.get('/ytdlp-version', localhostOnly, (req, res) => {
-  execYtdlp(`"${ytdlpPath}" --version`, { timeout: 10000 }, async (err, stdout, stderr) => {
-    if (err && !fs.existsSync(ytdlpPath)) {
-      return res.json({ version: 'Yüklü Değil', channel: 'none', latestNightly: null, latestStable: null, recentNightly: [], recentStable: [] });
-    } else if (err && (isTempExtractionError(stderr) || isTempExtractionError(err.message))) {
-      return res.json({ version: 'DISK_FULL', channel: 'none', diskFull: true, tempInfo: getTempSpaceInfo(), latestNightly: null, latestStable: null, recentNightly: [], recentStable: [] });
-    } else if (err) {
-      return res.status(500).json({ error: 'yt-dlp sürümü alınamadı: ' + (err.message || '') });
-    }
-    
-    const localVersion = (stdout || '').trim();
-    let latestStable = null;
-    let latestNightly = null;
-    let recentNightly = [];
-    let recentStable = [];
+router.get('/ytdlp-version', localhostOnly, async (req, res) => {
+  const forceRefresh = req.query && req.query.force === '1';
+  const now = Date.now();
+  if (!forceRefresh && _ytdlpVersionCache && (now - _ytdlpVersionCacheAt) < YTDLP_VERSION_CACHE_TTL_MS) {
+    return res.json(_ytdlpVersionCache);
+  }
 
-    const isNightlyLocal = localVersion.includes('.') && (localVersion.split('.').length >= 4 || localVersion.includes('dev') || localVersion.length > 10);
-    const currentChannel = isNightlyLocal ? 'nightly' : 'stable';
-
+  if (!forceRefresh && _ytdlpVersionInFlight) {
     try {
-      const db = readDb();
-      const token = db.settings?.githubToken;
-      const headers = { 'User-Agent': 'HaYTooL-YT-Downloader' };
-      if (token) headers['Authorization'] = `Bearer ${token.trim()}`;
-
-      // 1. En son Nightly sürümleri çek (Tavsiye Edilen kanal)
-      try {
-        const controller = new AbortController();
-        const timeoutId = setTimeout(() => controller.abort(), 6000);
-        const nightlyRes = await fetch('https://api.github.com/repos/yt-dlp/yt-dlp-nightly-builds/releases?per_page=6', {
-          headers,
-          signal: controller.signal
-        });
-        clearTimeout(timeoutId);
-        if (nightlyRes.ok) {
-          const nightlyData = await nightlyRes.json();
-          if (Array.isArray(nightlyData)) {
-            recentNightly = nightlyData.map(r => ({
-              tag: r.tag_name ? r.tag_name.replace(/^v/, '') : '',
-              name: r.name || r.tag_name,
-              publishedAt: r.published_at
-            })).filter(r => r.tag);
-            if (recentNightly.length > 0) {
-              latestNightly = recentNightly[0].tag;
-            }
-          }
-        }
-      } catch (e) {
-        console.warn('[yt-dlp] Nightly releases could not be fetched:', e.message);
-      }
-
-      // 2. En son Stable sürümleri çek
-      try {
-        const controller2 = new AbortController();
-        const timeoutId2 = setTimeout(() => controller2.abort(), 6000);
-        const stableRes = await fetch('https://api.github.com/repos/yt-dlp/yt-dlp/releases?per_page=6', {
-          headers,
-          signal: controller2.signal
-        });
-        clearTimeout(timeoutId2);
-        if (stableRes.ok) {
-          const stableData = await stableRes.json();
-          if (Array.isArray(stableData)) {
-            recentStable = stableData.map(r => ({
-              tag: r.tag_name ? r.tag_name.replace(/^v/, '') : '',
-              name: r.name || r.tag_name,
-              publishedAt: r.published_at
-            })).filter(r => r.tag);
-            if (recentStable.length > 0) {
-              latestStable = recentStable[0].tag;
-            }
-          }
-        }
-      } catch (e) {
-        console.warn('[yt-dlp] Stable releases could not be fetched:', e.message);
-      }
-    } catch (apiErr) {
-      console.warn('[yt-dlp] GitHub API error:', apiErr.message);
+      const shared = await _ytdlpVersionInFlight;
+      return res.json(shared);
+    } catch (err) {
+      return res.status(500).json({ error: err.message || 'yt-dlp sürümü alınamadı.' });
     }
+  }
 
-    res.json({
-      version: localVersion,
-      channel: currentChannel,
-      latestNightly,
-      latestStable,
-      latestVersion: latestNightly || latestStable,
-      recentNightly,
-      recentStable
+  const fetchPromise = new Promise((resolve, reject) => {
+    execYtdlp(`"${ytdlpPath}" --version`, { timeout: 10000 }, async (err, stdout, stderr) => {
+      if (err && !fs.existsSync(ytdlpPath)) {
+        return resolve({ version: 'Yüklü Değil', channel: 'none', latestNightly: null, latestStable: null, recentNightly: [], recentStable: [], cacheable: false });
+      } else if (err && (isTempExtractionError(stderr) || isTempExtractionError(err.message))) {
+        return resolve({ version: 'DISK_FULL', channel: 'none', diskFull: true, tempInfo: getTempSpaceInfo(), latestNightly: null, latestStable: null, recentNightly: [], recentStable: [], cacheable: false });
+      } else if (err) {
+        return reject(new Error('yt-dlp sürümü alınamadı: ' + (err.message || '')));
+      }
+
+      const localVersion = (stdout || '').trim();
+      let latestStable = null;
+      let latestNightly = null;
+      let recentNightly = [];
+      let recentStable = [];
+
+      const isNightlyLocal = localVersion.includes('.') && (localVersion.split('.').length >= 4 || localVersion.includes('dev') || localVersion.length > 10);
+      const currentChannel = isNightlyLocal ? 'nightly' : 'stable';
+
+      try {
+        const db = readDb();
+        const token = db.settings?.githubToken;
+        const headers = { 'User-Agent': 'HaYTooL-YT-Downloader' };
+        if (token) headers['Authorization'] = `Bearer ${token.trim()}`;
+
+        const fetchReleases = async (repoUrl, label) => {
+          try {
+            const controller = new AbortController();
+            const timeoutId = setTimeout(() => controller.abort(), 6000);
+            const r = await fetch(repoUrl, { headers, signal: controller.signal });
+            clearTimeout(timeoutId);
+            if (!r.ok) return [];
+            const data = await r.json();
+            if (!Array.isArray(data)) return [];
+            return data.map(item => ({
+              tag: item.tag_name ? item.tag_name.replace(/^v/, '') : '',
+              name: item.name || item.tag_name,
+              publishedAt: item.published_at
+            })).filter(x => x.tag);
+          } catch (e) {
+            console.warn(`[yt-dlp] ${label} releases could not be fetched:`, e.message);
+            return [];
+          }
+        };
+
+        // Nightly ve Stable GitHub sürümlerini sıralı yerine paralel çek
+        const [nightlyList, stableList] = await Promise.all([
+          fetchReleases('https://api.github.com/repos/yt-dlp/yt-dlp-nightly-builds/releases?per_page=6', 'Nightly'),
+          fetchReleases('https://api.github.com/repos/yt-dlp/yt-dlp/releases?per_page=6', 'Stable')
+        ]);
+
+        recentNightly = nightlyList;
+        recentStable = stableList;
+        if (recentNightly.length > 0) latestNightly = recentNightly[0].tag;
+        if (recentStable.length > 0) latestStable = recentStable[0].tag;
+      } catch (apiErr) {
+        console.warn('[yt-dlp] GitHub API error:', apiErr.message);
+      }
+
+      resolve({
+        version: localVersion,
+        channel: currentChannel,
+        latestNightly,
+        latestStable,
+        latestVersion: latestNightly || latestStable,
+        recentNightly,
+        recentStable,
+        cacheable: true
+      });
     });
   });
+
+  if (!forceRefresh) _ytdlpVersionInFlight = fetchPromise;
+
+  try {
+    const rawResult = await fetchPromise;
+    const { cacheable, ...payload } = rawResult;
+    if (cacheable) {
+      _ytdlpVersionCache = payload;
+      _ytdlpVersionCacheAt = Date.now();
+    }
+    res.json(payload);
+  } catch (err) {
+    res.status(500).json({ error: err.message });
+  } finally {
+    if (_ytdlpVersionInFlight === fetchPromise) {
+      _ytdlpVersionInFlight = null;
+    }
+  }
 });
 
 // Türkçe Açıklama: yt-dlp motorunu seçilen kanala veya belirtilen özel sürüme günceller / geri alır.
@@ -593,6 +618,7 @@ router.post('/ytdlp-update', localhostOnly, async (req, res) => {
   const target = (req.body && req.body.target) ? req.body.target.trim() : 'nightly';
   try {
     const result = await performYtdlpUpdate(target);
+    clearYtdlpVersionCache();
     res.json(result);
   } catch (err) {
     res.json({ success: false, error: err.message });

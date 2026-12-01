@@ -19,6 +19,99 @@ let _ctx = {
 
 let _eventSource = null;
 
+// O(1) history lookup önbelleği: 5.000+ kayıtlık dizide her SSE paketinde doğrusal .find() taramasını önler
+let _cachedHistoryRef = null;
+let _cachedHistoryLen = -1;
+let _historyIndexById = new Map();
+
+function getHistoryItemFast(localDb, id) {
+  const arr = localDb && Array.isArray(localDb.history) ? localDb.history : null;
+  if (!arr || !id) return null;
+  if (arr !== _cachedHistoryRef || arr.length !== _cachedHistoryLen) {
+    _cachedHistoryRef = arr;
+    _cachedHistoryLen = arr.length;
+    _historyIndexById = new Map();
+    for (let i = 0; i < arr.length; i++) {
+      const it = arr[i];
+      if (it && it.id) _historyIndexById.set(it.id, it);
+    }
+  }
+  const hit = _historyIndexById.get(id);
+  if (hit && hit.id === id) return hit;
+  const fallback = arr.find(h => h && h.id === id) || null;
+  if (fallback) _historyIndexById.set(id, fallback);
+  return fallback;
+}
+
+// İlerleme (progress) güncellemelerini ekran yenileme hızıyla (en fazla ~5 FPS / 200ms) birleştirir;
+// pencere arka plandayken veya binlerce parçalı DASH yayını inerken ana JS/DOM iş parçacığının kilitlenmesini önler.
+const _pendingProgressById = new Map();
+let _progressFlushTimer = null;
+let _progressRafId = null;
+let _domCache = null;
+
+function getProgressDomCache() {
+  if (!_domCache || !_domCache.activeProgressBar || !_domCache.activeProgressBar.isConnected) {
+    _domCache = {
+      noActiveDownload: document.getElementById('no-active-download'),
+      activeDownloadDetails: document.getElementById('active-download-details'),
+      activeProgressBar: document.getElementById('active-progress-bar'),
+      activePercent: document.getElementById('active-percent'),
+      activeSize: document.getElementById('active-size'),
+      activeEta: document.getElementById('active-eta'),
+      activeSpeed: document.getElementById('active-speed'),
+      dlFill: document.getElementById('downloader-progress-fill'),
+      dlPercent: document.getElementById('downloader-progress-percent'),
+      dlSpeed: document.getElementById('downloader-progress-speed'),
+      dlEta: document.getElementById('downloader-progress-eta'),
+      thumbImg: document.getElementById('active-thumbnail-img'),
+      thumbPlc: document.getElementById('active-thumbnail-placeholder'),
+      tabQueue: document.getElementById('tab-queue'),
+      queueList: document.getElementById('queue-list')
+    };
+  }
+  return _domCache;
+}
+
+function flushPendingProgressUI() {
+  _progressFlushTimer = null;
+  _progressRafId = null;
+  if (_pendingProgressById.size === 0) return;
+
+  const entries = Array.from(_pendingProgressById.values());
+  _pendingProgressById.clear();
+
+  for (let i = 0; i < entries.length; i++) {
+    const payload = entries[i];
+    applyActiveDownloadProgressDOM(payload);
+    if (typeof window.updateFakapProgress === 'function' && payload.id && String(payload.id).startsWith('fakap_')) {
+      window.updateFakapProgress(payload);
+    }
+  }
+}
+
+function scheduleProgressUiUpdate(data) {
+  if (!data) return;
+  const key = data.id || '__active__';
+  const prev = _pendingProgressById.get(key);
+  _pendingProgressById.set(key, prev ? { ...prev, ...data } : data);
+
+  // Pencere gizliyken (tray/minimize) DOM boyaması yapma; Map içinde O(1) son değer tutulur
+  if (typeof document !== 'undefined' && document.hidden) {
+    return;
+  }
+
+  if (_progressFlushTimer !== null || _progressRafId !== null) return;
+  _progressFlushTimer = setTimeout(() => {
+    _progressFlushTimer = null;
+    if (typeof requestAnimationFrame === 'function') {
+      _progressRafId = requestAnimationFrame(flushPendingProgressUI);
+    } else {
+      flushPendingProgressUI();
+    }
+  }, 180);
+}
+
 /**
  * app.js ile paylaşılan durum ve UI geri çağrılarını kaydeder.
  * @param {object} ctx
@@ -112,35 +205,26 @@ export function connectSSE() {
     const { id, updates } = data || {};
     if (!id || !updates) return;
     const localDb = _ctx.getLocalDb();
-    if (localDb && Array.isArray(localDb.history)) {
-      const item = localDb.history.find(h => h.id === id);
-      if (item) Object.assign(item, updates);
+    const item = getHistoryItemFast(localDb, id);
+    if (item) {
+      Object.assign(item, updates);
       if ((updates.status === 'completed' || updates.status === 'failed') && typeof window.checkAndTriggerPlayAfterDownload === 'function') {
         window.checkAndTriggerPlayAfterDownload(localDb.history);
       }
     }
 
     const updateKeys = Object.keys(updates);
+    // İzleme pozisyonu güncellemelerinde (her 5 sn) yalnızca localDb belleği güncellenir;
+    // tüm 4.950 kartlık DOM'u ve C# pencere köprüsünü yeniden çalıştıran updateUI() tetiklenmez.
+    const isOnlyWatchPosition = updateKeys.length > 0 && updateKeys.every(k => ['lastPositionSeconds', 'lastWatchedAt', 'durationSeconds'].includes(k));
+    if (isOnlyWatchPosition) {
+      return;
+    }
+
     const isOnlyProgressMetrics = updateKeys.length > 0 && updateKeys.every(k => ['progress', 'speed', 'eta', 'fileSize'].includes(k));
     if (isOnlyProgressMetrics) {
-      const currentItem = localDb?.history?.find(h => h.id === id);
-      const effectiveStatus = updates.status || currentItem?.status || 'downloading';
-      updateActiveDownloadProgress({ id, status: effectiveStatus, ...updates });
-      const rowEl = document.querySelector(`.queue-table-row[data-id="${id}"], .queue-item[data-id="${id}"]`);
-      if (rowEl && updates.progress !== undefined) {
-        rowEl.style.setProperty('--dl-progress', `${updates.progress}%`);
-      }
-      const queueBadge = document.querySelector(`.queue-table-row[data-id="${id}"] .queue-item-status-badge span, .queue-item[data-id="${id}"] .queue-item-status-badge span`);
-      if (queueBadge && updates.progress !== undefined) {
-        const lang = _ctx.getCurrentLang();
-        const t = (_ctx.getTranslations() || {})[lang] || {};
-        if (effectiveStatus === 'merging' || (rowEl && rowEl.classList.contains('queue-item-merging'))) {
-          const mergeShort = t.status_merging_short || (lang === 'en' ? 'Merging' : 'Birleştiriliyor');
-          queueBadge.textContent = `${mergeShort} %${updates.progress}`;
-        } else {
-          queueBadge.textContent = `%${updates.progress}`;
-        }
-      }
+      const effectiveStatus = updates.status || item?.status || 'downloading';
+      scheduleProgressUiUpdate({ id, status: effectiveStatus, ...updates });
       return;
     }
 
@@ -153,8 +237,7 @@ export function connectSSE() {
 
   _eventSource.addEventListener('progress', (e) => {
     const data = JSON.parse(e.data);
-    updateActiveDownloadProgress(data);
-    if (typeof window.updateFakapProgress === 'function') window.updateFakapProgress(data);
+    scheduleProgressUiUpdate(data);
   });
 
   _eventSource.addEventListener('channel_scan_progress', (e) => {
@@ -323,68 +406,103 @@ export function connectSSE() {
  * @param {object} data İlerleme veri nesnesi
  */
 export function updateActiveDownloadProgress(data) {
-  const noActiveDownload = document.getElementById('no-active-download');
-  const activeDownloadDetails = document.getElementById('active-download-details');
-  const activeProgressBar = document.getElementById('active-progress-bar');
-  const activePercent = document.getElementById('active-percent');
-  const activeSize = document.getElementById('active-size');
-  const activeEta = document.getElementById('active-eta');
-  const activeSpeed = document.getElementById('active-speed');
+  scheduleProgressUiUpdate(data);
+}
 
-  if (noActiveDownload) noActiveDownload.classList.add('hidden');
-  if (activeDownloadDetails) activeDownloadDetails.classList.remove('hidden');
+function applyActiveDownloadProgressDOM(data) {
+  if (!data) return;
+  const dom = getProgressDomCache();
+  const {
+    noActiveDownload,
+    activeDownloadDetails,
+    activeProgressBar,
+    activePercent,
+    activeSize,
+    activeEta,
+    activeSpeed,
+    dlFill,
+    dlPercent,
+    dlSpeed,
+    dlEta,
+    thumbImg,
+    thumbPlc,
+    tabQueue,
+    queueList
+  } = dom;
+
+  if (noActiveDownload && !noActiveDownload.classList.contains('hidden')) {
+    noActiveDownload.classList.add('hidden');
+  }
+  if (activeDownloadDetails && activeDownloadDetails.classList.contains('hidden')) {
+    activeDownloadDetails.classList.remove('hidden');
+  }
 
   const isMerging = data.status === 'merging';
   const lang = _ctx.getCurrentLang();
   const t = (_ctx.getTranslations() || {})[lang] || {};
 
-  if (activeProgressBar) activeProgressBar.style.width = `${data.progress}%`;
-  if (activePercent) {
-    if (isMerging) {
-      const mergeLabel = t.status_merging || (lang === 'en' ? 'Merging (FFmpeg)...' : 'Birleştiriliyor (FFmpeg)...');
-      activePercent.textContent = `${mergeLabel.replace(/\.+$/, '')}: %${data.progress}`;
-    } else {
-      activePercent.textContent = `${data.progress}%`;
+  // Kuyruk sekmesi görünürse üst kartı ve ilgili satırı güncelle; başka sekmedeyken tüm DOM'u tarama!
+  const isQueueVisible = !!(tabQueue && tabQueue.classList.contains('active'));
+  if (isQueueVisible) {
+    if (activeProgressBar && data.progress !== undefined) {
+      const nextWidth = `${data.progress}%`;
+      if (activeProgressBar.style.width !== nextWidth) activeProgressBar.style.width = nextWidth;
     }
-  }
-  if (activeSize && data.fileSize) activeSize.textContent = data.fileSize;
-  else if (activeSize && !activeSize.textContent) activeSize.textContent = '-- MB';
-  if (activeEta) activeEta.textContent = data.eta || '--:--';
-  if (activeSpeed) activeSpeed.textContent = data.speed || (isMerging ? 'FFmpeg...' : '0 KB/s');
+    if (activePercent && data.progress !== undefined) {
+      const nextPctText = isMerging
+        ? `${(t.status_merging || (lang === 'en' ? 'Merging (FFmpeg)...' : 'Birleştiriliyor (FFmpeg)...')).replace(/\.+$/, '')}: %${data.progress}`
+        : `${data.progress}%`;
+      if (activePercent.textContent !== nextPctText) activePercent.textContent = nextPctText;
+    }
+    if (activeSize) {
+      const nextSize = data.fileSize || activeSize.textContent || '-- MB';
+      if (activeSize.textContent !== nextSize) activeSize.textContent = nextSize;
+    }
+    if (activeEta) {
+      const nextEta = data.eta || '--:--';
+      if (activeEta.textContent !== nextEta) activeEta.textContent = nextEta;
+    }
+    if (activeSpeed) {
+      const nextSpeed = data.speed || (isMerging ? 'FFmpeg...' : '0 KB/s');
+      if (activeSpeed.textContent !== nextSpeed) activeSpeed.textContent = nextSpeed;
+    }
 
-  if (data.id && data.progress !== undefined) {
-    const rowEl = document.querySelector(`.queue-table-row[data-id="${data.id}"], .queue-item[data-id="${data.id}"]`);
-    if (rowEl) {
-      rowEl.style.setProperty('--dl-progress', `${data.progress}%`);
+    if (queueList && data.id && data.progress !== undefined) {
+      const safeId = (typeof CSS !== 'undefined' && typeof CSS.escape === 'function') ? CSS.escape(data.id) : data.id;
+      const rowEl = queueList.querySelector(`[data-id="${safeId}"]`);
+      if (rowEl) {
+        const nextProp = `${data.progress}%`;
+        if (rowEl.style.getPropertyValue('--dl-progress') !== nextProp) {
+          rowEl.style.setProperty('--dl-progress', nextProp);
+        }
+        const queueBadge = rowEl.querySelector('.queue-item-status-badge span');
+        if (queueBadge) {
+          const badgeText = (isMerging || rowEl.classList.contains('queue-item-merging'))
+            ? `${t.status_merging_short || (lang === 'en' ? 'Merging' : 'Birleştiriliyor')} %${data.progress}`
+            : `%${data.progress}`;
+          if (queueBadge.textContent !== badgeText) queueBadge.textContent = badgeText;
+        }
+      }
     }
-    const queueBadge = document.querySelector(`.queue-table-row[data-id="${data.id}"] .queue-item-status-badge span, .queue-item[data-id="${data.id}"] .queue-item-status-badge span`);
-    if (queueBadge) {
-      if (isMerging || (rowEl && rowEl.classList.contains('queue-item-merging'))) {
-        const mergeShort = t.status_merging_short || (lang === 'en' ? 'Merging' : 'Birleştiriliyor');
-        queueBadge.textContent = `${mergeShort} %${data.progress}`;
-      } else {
-        queueBadge.textContent = `%${data.progress}`;
+
+    if (thumbImg && thumbPlc && data.id) {
+      const thumbUrl = 'https://i.ytimg.com/vi/' + data.id + '/mqdefault.jpg';
+      if (thumbImg.style.display === 'none' || !thumbImg.src || thumbImg.src.endsWith('/logo.png')) {
+        thumbImg.src = thumbUrl;
+        thumbImg.style.display = 'block';
+        thumbPlc.style.display = 'none';
       }
     }
   }
 
-  const dlFill = document.getElementById('downloader-progress-fill');
-  const dlPercent = document.getElementById('downloader-progress-percent');
-  const dlSpeed = document.getElementById('downloader-progress-speed');
-  const dlEta = document.getElementById('downloader-progress-eta');
-  if (dlFill) dlFill.style.width = `${data.progress}%`;
-  if (dlPercent) dlPercent.textContent = `${data.progress}%`;
-  if (dlSpeed && data.speed) dlSpeed.textContent = data.speed;
-  if (dlEta && data.eta) dlEta.textContent = data.eta;
-
-  const thumbImg = document.getElementById('active-thumbnail-img');
-  const thumbPlc = document.getElementById('active-thumbnail-placeholder');
-  if (thumbImg && thumbPlc && data.id) {
-    const thumbUrl = 'https://i.ytimg.com/vi/' + data.id + '/mqdefault.jpg';
-    if (thumbImg.style.display === 'none' || !thumbImg.src || thumbImg.src.endsWith('/logo.png')) {
-      thumbImg.src = thumbUrl;
-      thumbImg.style.display = 'block';
-      thumbPlc.style.display = 'none';
-    }
+  if (dlFill && data.progress !== undefined) {
+    const nextDlW = `${data.progress}%`;
+    if (dlFill.style.width !== nextDlW) dlFill.style.width = nextDlW;
   }
+  if (dlPercent && data.progress !== undefined) {
+    const nextDlP = `${data.progress}%`;
+    if (dlPercent.textContent !== nextDlP) dlPercent.textContent = nextDlP;
+  }
+  if (dlSpeed && data.speed && dlSpeed.textContent !== data.speed) dlSpeed.textContent = data.speed;
+  if (dlEta && data.eta && dlEta.textContent !== data.eta) dlEta.textContent = data.eta;
 }

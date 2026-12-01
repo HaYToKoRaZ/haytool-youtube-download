@@ -442,6 +442,9 @@ export function applyLanguage(lang) {
   el('label-sponsorblock', 'label_sponsorblock');
   elQuery('label[for="settings-sponsorblock"] + span', 'desc_sponsorblock');
 
+  el('label-seek-preview', 'label_seek_preview');
+  elQuery('label[for="settings-seek-preview"] + span', 'desc_seek_preview');
+
   el('label-alt-thumbnails-hover', 'label_alt_thumbnails_hover');
   el('desc-alt-thumbnails-hover', 'desc_alt_thumbnails_hover');
 

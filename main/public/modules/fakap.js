@@ -492,9 +492,11 @@ export function updateFakapSettingsControls(data) {
 window.updateFakapSettingsControls = updateFakapSettingsControls;
 
 export function updateFakapProgress(data) {
-  if (!data || !data.id) return;
-  const track = document.querySelector('[data-fakap-progress="' + data.id + '"]');
-  const pctEl = document.querySelector('[data-fakap-pct="' + data.id + '"]');
+  if (!data || !data.id || !String(data.id).startsWith('fakap_')) return;
+  const toolsTab = document.getElementById('tab-tools');
+  if (!toolsTab || !toolsTab.classList.contains('active')) return;
+  const track = toolsTab.querySelector('[data-fakap-progress="' + data.id + '"]');
+  const pctEl = toolsTab.querySelector('[data-fakap-pct="' + data.id + '"]');
   const pct = Math.max(0, Math.min(100, Number(data.progress) || 0));
   if (track) {
     const fill = track.querySelector('.fakap-progress-fill');

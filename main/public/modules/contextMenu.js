@@ -303,7 +303,16 @@ function openContextMenu(e) {
       label: `${t('ctx_search_google', "Google'da Ara")}: "${truncatedSelection}"`,
       onClick: () => {
         closeContextMenu();
-        window.open(`https://www.google.com/search?q=${encodeURIComponent(selection)}`, '_blank');
+        const searchUrl = `https://www.google.com/search?q=${encodeURIComponent(selection)}`;
+        if (typeof window.openExternalWebUrl === 'function') {
+          window.openExternalWebUrl(searchUrl);
+        } else {
+          fetch('/api/open-url', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ url: searchUrl })
+          }).catch(() => window.open(searchUrl, '_blank'));
+        }
       }
     }));
 

@@ -1323,5 +1323,14 @@ export const ar = {
   queue_play_after_title: "فتح الفيديو وتشغيله تلقائياً في المشغل المدمج فور اكتمال التحميل",
   toast_play_after_enabled: "سيتم التشغيل تلقائياً بعد الانتهاء: \"{title}\"",
   toast_play_after_disabled: "تم إلغاء التشغيل التلقائي.",
-  toast_play_after_starting: "اكتمل التحميل — جارٍ التشغيل: \"{title}\""
+  toast_play_after_starting: "اكتمل التحميل — جارٍ التشغيل: \"{title}\"",
+  label_seek_preview: "معاينة الإطار على شريط التقدم",
+  desc_seek_preview: "عرض لقطة الفيديو عند تمرير الماوس فوق شريط الوقت",
+  sb_cat_sponsor: "إعلان ممول",
+  sb_cat_selfpromo: "ترويج ذاتي",
+  sb_cat_interaction: "تفاعل",
+  sb_cat_intro: "مقدمة",
+  sb_cat_outro: "خاتمة",
+  sb_cat_preview: "معاينة",
+  sb_cat_music_offtopic: "خارج الموسيقى"
 };

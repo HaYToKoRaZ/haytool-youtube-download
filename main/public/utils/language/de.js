@@ -1323,5 +1323,14 @@ export const de = {
   queue_play_after_title: "Video nach Abschluss des Downloads automatisch im integrierten Player abspielen",
   toast_play_after_enabled: "Wird nach dem Download automatisch abgespielt: \"{title}\"",
   toast_play_after_disabled: "Automatisches Abspielen abgebrochen.",
-  toast_play_after_starting: "Download abgeschlossen — Wiedergabe: \"{title}\""
+  toast_play_after_starting: "Download abgeschlossen — Wiedergabe: \"{title}\"",
+  label_seek_preview: "Fortschrittsleisten-Bildvorschau",
+  desc_seek_preview: "Videobild beim Überfahren der Zeitleiste anzeigen",
+  sb_cat_sponsor: "Sponsor",
+  sb_cat_selfpromo: "Eigenwerbung",
+  sb_cat_interaction: "Interaktion",
+  sb_cat_intro: "Intro",
+  sb_cat_outro: "Outro",
+  sb_cat_preview: "Vorschau",
+  sb_cat_music_offtopic: "Musikfremd"
 };

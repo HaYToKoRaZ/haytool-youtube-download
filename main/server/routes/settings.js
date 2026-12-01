@@ -719,7 +719,7 @@ router.post('/settings', localhostOnly, async (req, res) => {
 
   // 2. Boolean (Açık/Kapalı) Güvenlik Doğrulamaları
   const booleanFields = [
-    'useAlternativeSpeed', 'deferMerge', 'sponsorBlockEnabled', 'checkChannelsOnStartup',
+    'useAlternativeSpeed', 'deferMerge', 'sponsorBlockEnabled', 'seekBarPreviewEnabled', 'checkChannelsOnStartup',
     'scanRemoteStatusOnStartup',
     'checkYtdlpOnStartup',
     'autoDownload', 'writeThumbnail', 'showShorts', 'hideOnDelete',

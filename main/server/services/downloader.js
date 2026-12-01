@@ -1749,20 +1749,25 @@ export class DownloadQueue {
             clearTimeout(procInfo.stallTimer);
             delete procInfo.stallTimer;
           }
+          const nowMs = Date.now();
+          const shouldBroadcast = percent >= 100 || !procInfo.lastProgressBroadcastAt || (nowMs - procInfo.lastProgressBroadcastAt >= 250);
           updateHistoryItem(video.id, {
             progress: percent,
             fileSize: rawSize,
             speed: speed,
             eta: eta
-          }, { persist: false });
+          }, { persist: false, broadcast: shouldBroadcast });
 
-          broadcast('progress', {
-            id: video.id,
-            progress: percent,
-            speed: speed,
-            eta: eta,
-            fileSize: rawSize
-          });
+          if (shouldBroadcast) {
+            procInfo.lastProgressBroadcastAt = nowMs;
+            broadcast('progress', {
+              id: video.id,
+              progress: percent,
+              speed: speed,
+              eta: eta,
+              fileSize: rawSize
+            });
+          }
         }
       } else {
         // 3. DASH Parça İlerleme Desteği (Örn: Fragment 164 of 1618)
@@ -1774,23 +1779,29 @@ export class DownloadQueue {
             const percent = parseFloat(((currentFrag / totalFrags) * 100).toFixed(1));
             const procInfo = this.activeProcesses.get(video.id);
             if (procInfo && procInfo.status === 'downloading') {
+              procInfo.progress = percent;
               if (percent > 0 && procInfo.stallTimer) {
                 clearTimeout(procInfo.stallTimer);
                 delete procInfo.stallTimer;
               }
+              const nowMs = Date.now();
+              const shouldBroadcast = percent >= 100 || !procInfo.lastProgressBroadcastAt || (nowMs - procInfo.lastProgressBroadcastAt >= 250);
               updateHistoryItem(video.id, {
                 progress: percent,
                 speed: 'DASH Stream',
                 eta: `${currentFrag}/${totalFrags} Parça`
-              }, { persist: false });
+              }, { persist: false, broadcast: shouldBroadcast });
 
-              broadcast('progress', {
-                id: video.id,
-                progress: percent,
-                speed: 'DASH Stream',
-                eta: `${currentFrag}/${totalFrags} Parça`,
-                fileSize: `${totalFrags} Parça`
-              });
+              if (shouldBroadcast) {
+                procInfo.lastProgressBroadcastAt = nowMs;
+                broadcast('progress', {
+                  id: video.id,
+                  progress: percent,
+                  speed: 'DASH Stream',
+                  eta: `${currentFrag}/${totalFrags} Parça`,
+                  fileSize: `${totalFrags} Parça`
+                });
+              }
             }
           }
         }

@@ -1323,5 +1323,14 @@ export const ru = {
   queue_play_after_title: "Автоматически открыть и воспроизвести видео во встроенном плеере после завершения загрузки",
   toast_play_after_enabled: "Автовоспроизведение после загрузки: \"{title}\"",
   toast_play_after_disabled: "Автовоспроизведение отменено.",
-  toast_play_after_starting: "Загрузка завершена — воспроизведение: \"{title}\""
+  toast_play_after_starting: "Загрузка завершена — воспроизведение: \"{title}\"",
+  label_seek_preview: "Превью кадра на шкале времени",
+  desc_seek_preview: "Показывать кадр видео при наведении на полосу прокрутки",
+  sb_cat_sponsor: "Спонсор",
+  sb_cat_selfpromo: "Самореклама",
+  sb_cat_interaction: "Призыв",
+  sb_cat_intro: "Интро",
+  sb_cat_outro: "Аутро",
+  sb_cat_preview: "Превью",
+  sb_cat_music_offtopic: "Не музыка"
 };

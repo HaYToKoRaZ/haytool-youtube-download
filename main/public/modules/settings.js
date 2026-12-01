@@ -294,6 +294,7 @@ export async function performAutoSave() {
     subtitleOpacity: localDb.settings?.subtitleOpacity || '0.7',
     subtitleSize: localDb.settings?.subtitleSize || '26px',
     sponsorBlockEnabled: document.getElementById('settings-sponsorblock') ? document.getElementById('settings-sponsorblock').checked : false,
+    seekBarPreviewEnabled: document.getElementById('settings-seek-preview') ? document.getElementById('settings-seek-preview').checked : (localDb.settings?.seekBarPreviewEnabled !== false),
     playSounds: document.getElementById('settings-playsounds') ? document.getElementById('settings-playsounds').checked : true,
     soundDownloadComplete: document.getElementById('settings-sound-download') ? document.getElementById('settings-sound-download').value : (localDb.settings?.soundDownloadComplete || 'chime'),
     notifyDownloadStartToast: document.getElementById('settings-notify-dl-start-toast') ? document.getElementById('settings-notify-dl-start-toast').checked : (localDb.settings?.notifyDownloadStartToast !== false),
@@ -2193,13 +2194,18 @@ export function initCustomTitlebar() {
   }
   applyCustomTitlebarMode(customTitlebarEnabled);
 
-  // Mevcut pencere durumunu (büyütülmüş / pencere modu) kontrol et ve uygula
-  if (window.chrome?.webview?.hostObjects?.playerBridge?.isWindowMaximized) {
+  // Mevcut pencere durumunu yalnızca ilk başlatmada (veya tam ekran dönüşünde) asenkron kontrol et;
+  // her updateUI döngüsünde senkron COM köprüsü çağırmak WebView2 <-> WPF çapraz kilitlenmesine yol açar.
+  if (!window._titlebarMaxSynced && window.chrome?.webview?.hostObjects?.playerBridge?.isWindowMaximized) {
+    window._titlebarMaxSynced = true;
     try {
-      const isMax = window.chrome.webview.hostObjects.playerBridge.isWindowMaximized();
-      if (typeof window.onWindowStateChanged === 'function') {
-        window.onWindowStateChanged(isMax);
-      }
+      Promise.resolve(window.chrome.webview.hostObjects.playerBridge.isWindowMaximized())
+        .then((isMax) => {
+          if (typeof window.onWindowStateChanged === 'function') {
+            window.onWindowStateChanged(Boolean(isMax));
+          }
+        })
+        .catch(() => {});
     } catch (_) {}
   }
 
@@ -2260,6 +2266,7 @@ if (typeof document !== 'undefined' && !document._hasTitlebarFullscreenListener)
   document.addEventListener('fullscreenchange', () => {
     if (!document.fullscreenElement) {
       window._lastTitlebarBridgeState = null;
+      window._titlebarMaxSynced = false;
       setTimeout(() => {
         initCustomTitlebar();
       }, 150);

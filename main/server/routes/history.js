@@ -353,6 +353,31 @@ async function markChannelVideosWatchedOnYouTube(channelUrl, syncYouTube, limit 
 const activeWatchtimeSyncMap = new Map();
 
 /**
+ * Oynatılan videonun izleme pozisyonunu tüm DB ve INI dosyalarını yeniden yazmadan
+ * yalnızca ilgili history satırı üzerinde (updateHistoryItem) günceller.
+ */
+function persistWatchedPositionSingleRow(id, rawPosSeconds, rawDurSeconds) {
+  const db = readDb();
+  const item = db.history.find(h => h.id === id);
+  if (!item || item.status !== 'completed' || item.hidden === true) return false;
+
+  let nextPos = 0;
+  if (rawDurSeconds > 0 && (rawPosSeconds >= rawDurSeconds * 0.95 || rawDurSeconds - rawPosSeconds <= 5)) {
+    nextPos = 0;
+  } else if (rawPosSeconds > 3) {
+    nextPos = Math.floor(rawPosSeconds);
+  }
+
+  const updates = {
+    lastPositionSeconds: nextPos,
+    lastWatchedAt: new Date().toISOString(),
+    ...(rawDurSeconds > 0 ? { durationSeconds: Math.floor(rawDurSeconds) } : {})
+  };
+  updateHistoryItem(id, updates);
+  return true;
+}
+
+/**
  * Oynatılan videonun o anki izleme süresini YouTube hesabına senkronize eder
  * ve yerel veritabanına kaldığı yeri kaydeder.
  * 
@@ -362,36 +387,29 @@ const activeWatchtimeSyncMap = new Map();
  */
 router.post('/video/:id/sync-watchtime', localhostOnly, async (req, res) => {
   const { id } = req.params;
-  const { currentTime, duration, title, silent } = req.body;
+  const { currentTime, duration, title, silent } = req.body || {};
 
   const curTimeNum = parseFloat(currentTime) || 0;
   const durNum = parseFloat(duration) || 0;
   const reqTimestamp = Date.now();
   activeWatchtimeSyncMap.set(id, { reqTimestamp, currentTime: curTimeNum });
 
-  // Yerel veritabanına izleme pozisyonunu kaydet
+  // Yerel veritabanına izleme pozisyonunu tek satır olarak anında kaydet (tüm DB/INI yazılmaz)
   try {
-    const release = await acquireDbLock();
-    try {
-      const db = readDb();
-      const item = db.history.find(h => h.id === id);
-      // Sadece video hâlâ kütüphanede tamamlanmış ve silinmemiş durumdaysa pozisyon güncelle
-      if (item && item.status === 'completed' && item.hidden !== true) {
-        if (durNum > 0 && (curTimeNum >= durNum * 0.95 || durNum - curTimeNum <= 5)) {
-          item.lastPositionSeconds = 0;
-        } else if (curTimeNum > 3) {
-          item.lastPositionSeconds = Math.floor(curTimeNum);
-        } else {
-          item.lastPositionSeconds = 0;
-        }
-        if (durNum > 0) item.durationSeconds = Math.floor(durNum);
-        item.lastWatchedAt = new Date().toISOString();
-        writeDb(db);
-      }
-    } finally {
-      release();
-    }
+    persistWatchedPositionSingleRow(id, curTimeNum, durNum);
   } catch (e) {}
+
+  // Sessiz (otomatik periyodik) isteklerde HTTP yanıtını bekletmeden hemen dön, YouTube senkronunu arka planda yürüt
+  if (silent === true) {
+    setImmediate(async () => {
+      const latestSync = activeWatchtimeSyncMap.get(id);
+      if (latestSync && latestSync.reqTimestamp > reqTimestamp) return;
+      try {
+        await syncVideoWatchtimeToYouTube(id, curTimeNum, title || '');
+      } catch (_) {}
+    });
+    return res.json({ success: true, queued: true });
+  }
 
   // Daha yeni bir süre isteği gelmişse eski süreyi YouTube'a gönderme
   const latestSync = activeWatchtimeSyncMap.get(id);
@@ -399,8 +417,8 @@ router.post('/video/:id/sync-watchtime', localhostOnly, async (req, res) => {
     return res.json({ success: true, skipped: true, message: 'Daha güncel süre işleme alındığı için eski istek atlandı.' });
   }
 
-  const result = await syncVideoWatchtimeToYouTube(id, curTimeNum, title || '', silent === true);
-  if (result.success && !silent) {
+  const result = await syncVideoWatchtimeToYouTube(id, curTimeNum, title || '');
+  if (result.success) {
     broadcast('status_log', {
       message: result.message,
       type: 'success'
@@ -410,7 +428,7 @@ router.post('/video/:id/sync-watchtime', localhostOnly, async (req, res) => {
 });
 
 /**
- * Oynatılan videonun yerel kaldığı yeri (position) ve toplam süresini db.json'a kaydeder.
+ * Oynatılan videonun yerel kaldığı yeri (position) ve toplam süresini tek satır olarak SQLite'a kaydeder.
  * Bir sonraki açılışta videonun kaldığı yerden otomatik başlamasını sağlar.
  * 
  * @name POST /api/video/:id/save-position
@@ -419,7 +437,7 @@ router.post('/video/:id/sync-watchtime', localhostOnly, async (req, res) => {
  */
 router.post('/video/:id/save-position', localhostOnly, async (req, res) => {
   const { id } = req.params;
-  const { position, duration } = req.body;
+  const { position, duration } = req.body || {};
 
   if (!id) {
     return res.status(400).json({ success: false, error: 'Video ID zorunludur.' });
@@ -429,31 +447,7 @@ router.post('/video/:id/save-position', localhostOnly, async (req, res) => {
   const durNum = parseFloat(duration) || 0;
 
   try {
-    const release = await acquireDbLock();
-    try {
-      const db = readDb();
-      const item = db.history.find(h => h.id === id);
-      // Sadece video hâlâ kütüphanede tamamlanmış ve silinmemiş durumdaysa pozisyon kaydet
-      if (item && item.status === 'completed' && item.hidden !== true) {
-        if (durNum > 0 && (posNum >= durNum * 0.95 || durNum - posNum <= 5)) {
-          item.lastPositionSeconds = 0;
-        } else if (posNum > 3) {
-          item.lastPositionSeconds = Math.floor(posNum);
-        } else {
-          item.lastPositionSeconds = 0;
-        }
-
-        if (durNum > 0) {
-          item.durationSeconds = Math.floor(durNum);
-        }
-        item.lastWatchedAt = new Date().toISOString();
-
-        writeDb(db);
-      }
-    } finally {
-      release();
-    }
-
+    persistWatchedPositionSingleRow(id, posNum, durNum);
     res.json({ success: true });
   } catch (err) {
     res.status(500).json({ success: false, error: err.message });

@@ -1324,5 +1324,14 @@ export const tr = {
   queue_play_after_title: "İndirme tamamlandığında videoyu uygulama içi oynatıcıda otomatik başlat",
   toast_play_after_enabled: "Bitince otomatik oynatılacak: \"{title}\"",
   toast_play_after_disabled: "Otomatik oynatma iptal edildi.",
-  toast_play_after_starting: "İndirme bitti — oynatılıyor: \"{title}\""
+  toast_play_after_starting: "İndirme bitti — oynatılıyor: \"{title}\"",
+  label_seek_preview: "İlerleme Çubuğu Kare Önizlemesi",
+  desc_seek_preview: "Oynatıcı çubuğunda o saniyenin görüntüsünü göster",
+  sb_cat_sponsor: "Sponsor",
+  sb_cat_selfpromo: "Tanıtım",
+  sb_cat_interaction: "Etkileşim",
+  sb_cat_intro: "İntro",
+  sb_cat_outro: "Outro",
+  sb_cat_preview: "Önizleme",
+  sb_cat_music_offtopic: "Müzik Dışı"
 };

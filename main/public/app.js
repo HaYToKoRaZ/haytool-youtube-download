@@ -113,6 +113,9 @@ window.updateSBToggleButtonUI = updateSBToggleButtonUI;
 window.checkAndSkipSponsor = checkAndSkipSponsor;
 window.getSponsorSegments = getSponsorSegments;
 window.clearSponsorSegments = clearSponsorSegments;
+import { attachSeekPreview, cleanupSeekPreview } from './modules/player/seekPreview.js';
+window.attachSeekPreview = attachSeekPreview;
+window.cleanupSeekPreview = cleanupSeekPreview;
 // Altyazı ve çeviri modülü
 import {
   applySubtitlesToPlayer,
@@ -2386,10 +2389,11 @@ function updateUI(db) {
     const sortVal = downloadedSortVal || 'date-desc';
     sortDownloadedItems(filteredDownloaded, sortVal, localDb);
     
-    renderVideoGrid(downloadedGrid, filteredDownloaded, downloadedViewMode);
-
     const inlineContainer = document.getElementById('downloaded-inline-player-container');
-    if (inlineContainer && !inlineContainer.classList.contains('hidden') && currentPlayingVideoId) {
+    const isInlinePlayerOpen = !!(inlineContainer && !inlineContainer.classList.contains('hidden') && currentPlayingVideoId);
+    if (!isInlinePlayerOpen) {
+      renderVideoGrid(downloadedGrid, filteredDownloaded, downloadedViewMode);
+    } else {
       renderDownloadedPlaylist(currentPlayingVideoId);
     }
   }
@@ -2583,6 +2587,9 @@ function updateUI(db) {
 
     const settingsAltThumbnailsHover = document.getElementById('settings-alt-thumbnails-hover');
     if (settingsAltThumbnailsHover && document.activeElement !== settingsAltThumbnailsHover) settingsAltThumbnailsHover.checked = db.settings.enableAltThumbnailsHover !== false;
+
+    const settingsSeekPreview = document.getElementById('settings-seek-preview');
+    if (settingsSeekPreview && document.activeElement !== settingsSeekPreview) settingsSeekPreview.checked = db.settings.seekBarPreviewEnabled !== false;
 
     const settingsPreventSleep = document.getElementById('settings-prevent-sleep');
     if (settingsPreventSleep && document.activeElement !== settingsPreventSleep) settingsPreventSleep.checked = db.settings.preventSleepOnDownload !== false;
@@ -2878,6 +2885,8 @@ let lastAutoSyncedVideoId = null;
  * @param {boolean} [force=false] - Süre farkı gözetmeksizin zorla gönder (pause/close anında)
  */
 let _lastPositionSaveTime = 0;
+let _lastPositionSaveVid = null;
+let _lastPositionSavePos = -1;
 
 /**
  * Videonun anlık izleme süresini yerel veritabanına ve localStorage'a kaydeder.
@@ -2923,8 +2932,11 @@ window.savePlaybackPosition = function(videoId, currentTime, duration = 0, isFin
   } catch (e) {}
 
   const now = Date.now();
-  if (isFinal || (now - _lastPositionSaveTime > 5000)) {
+  const isDuplicateFinal = isFinal && _lastPositionSaveVid === videoId && _lastPositionSavePos === posFloor && (now - _lastPositionSaveTime < 1000);
+  if (!isDuplicateFinal && (isFinal || (now - _lastPositionSaveTime > 5000))) {
     _lastPositionSaveTime = now;
+    _lastPositionSaveVid = videoId;
+    _lastPositionSavePos = posFloor;
     fetch(`/api/video/${videoId}/save-position`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
@@ -2975,7 +2987,11 @@ window.autoSyncWatchtimeHelper = function(vid, curTime, force = false) {
   if (!histItem || histItem.status !== 'completed' || histItem.fileMissing === true) return;
 
   const now = Date.now();
-  if (!force) {
+  if (force) {
+    if (_lastWatchtimeSyncVid === vid && Math.abs(curTime - _lastWatchtimeSyncPos) < 1 && (now - _lastWatchtimeSyncTime < 1000)) {
+      return;
+    }
+  } else {
     if (_lastWatchtimeSyncVid === vid && (now - _lastWatchtimeSyncTime < 45000) && Math.abs(curTime - _lastWatchtimeSyncPos) < 30) {
       return;
     }
@@ -3498,6 +3514,7 @@ window.switchInlinePlayerToModal = function() {
 
 window.cleanupAllPlayers = function() {
   sendPlayerActivity(false);
+  try { cleanupSeekPreview(); } catch (_) {}
   if (videoPlayerInstance) {
     try {
       if (typeof videoPlayerInstance.destroy === 'function') {
@@ -4759,6 +4776,9 @@ window.updateInlinePlayerMetadata = function(videoObj) {
             if (typeof injectSpeedControlToPlyr === 'function') {
               injectSpeedControlToPlyr(videoPlayerInstance, plyrContainer || outerContainer);
             }
+            if (!playRemote && plyrContainer && streamUrl) {
+              attachSeekPreview({ plyrContainer, streamUrl, mainVideo: player });
+            }
             if (plyrContainer && !plyrContainer._boundWheelDbl) {
               plyrContainer._boundWheelDbl = true;
               plyrContainer.addEventListener('wheel', (e) => {
@@ -5109,7 +5129,6 @@ function updateSidebarSortButtons() {
 function renderDownloadedPlaylist(currentVideoId) {
   const playlistGrid = document.getElementById('downloaded-playlist-grid');
   if (!playlistGrid) return;
-  playlistGrid.innerHTML = '';
 
   const titleEl = document.getElementById('inline-sidebar-title');
   if (titleEl) {
@@ -5162,12 +5181,34 @@ function renderDownloadedPlaylist(currentVideoId) {
   const sortVal = downloadedSortVal || 'date-desc';
   sortDownloadedItems(filteredDownloaded, sortVal, localDb);
 
+  const langKey = localDb?.settings?.lang || currentLang || 'tr';
+  const listSig = `${langKey}|${sortVal}|${showShorts}|${downloadedFilterChannel}|${dlPlSearch}|` +
+    filteredDownloaded.map(it => `${it.id}:${it.title || ''}:${it.fileSize || ''}:${it.actualQuality || ''}`).join('~');
+
+  // Arka plan db_update geldiğinde yan liste içeriği değişmediyse 200+ kartı ve SVG ikonlarını baştan yaratma!
+  if (playlistGrid._lastPlaylistSig === listSig && playlistGrid.childElementCount > 0) {
+    if (playlistGrid._lastActiveId !== currentVideoId) {
+      playlistGrid.querySelectorAll('.playlist-item.active').forEach(el => el.classList.remove('active'));
+      if (currentVideoId) {
+        const safeVid = (typeof CSS !== 'undefined' && typeof CSS.escape === 'function') ? CSS.escape(currentVideoId) : currentVideoId;
+        const nextActive = playlistGrid.querySelector(`.playlist-item[data-id="${safeVid}"]`);
+        if (nextActive) nextActive.classList.add('active');
+      }
+      playlistGrid._lastActiveId = currentVideoId;
+    }
+    return;
+  }
+
+  playlistGrid._lastPlaylistSig = listSig;
+  playlistGrid._lastActiveId = currentVideoId;
+  playlistGrid.innerHTML = '';
+
   if (filteredDownloaded.length === 0) {
+    playlistGrid._lastPlaylistSig = null;
     playlistGrid.innerHTML = `<p class="text-muted" style="font-size:0.8rem; padding: 10px;">${currentLang === 'en' ? 'No other videos found' : 'Başka video bulunamadı'}</p>`;
     return;
   }
 
-  const langKey = localDb?.settings?.lang || currentLang || 'tr';
   const t = translations[langKey] || translations.tr || {};
 
   filteredDownloaded.forEach(item => {

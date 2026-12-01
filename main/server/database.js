@@ -193,6 +193,7 @@ export const defaultDb = {
     playSounds: true,
     shortsDurationLimit: 180,
     sponsorBlockEnabled: false,
+    seekBarPreviewEnabled: true,
     discordRpcEnabled: false,
     doubleClickAction: 'player',
     tempDirType: 'system',
@@ -660,7 +661,9 @@ export function updateHistoryItem(videoId, updates, options = {}) {
       updates.error = updates.error.slice(-2000);
     }
     db.history[index] = { ...db.history[index], ...updates };
-    broadcastHistoryUpdate(videoId, updates);
+    if (options.broadcast !== false) {
+      broadcastHistoryUpdate(videoId, updates);
+    }
     if (options.persist === false) {
       pendingHistoryIds.add(videoId);
       scheduleHistoryRowFlush();
