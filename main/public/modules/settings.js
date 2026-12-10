@@ -1201,6 +1201,8 @@ window.deleteGistToken = deleteGistToken;
 // YouTube Oturum ve Çerez Durumu
 // ==========================================
 
+let _isYouTubeAuthHealthy = false;
+
 export async function checkYouTubeAuthStatus() {
   const badgeEl = document.getElementById('cookie-status-badge');
   const topbarCookieBadge = document.getElementById('badge-cookie');
@@ -1212,7 +1214,12 @@ export async function checkYouTubeAuthStatus() {
   try {
     const res = await fetch('/api/youtube-auth-status');
     const data = await res.json();
-    const isAuthActive = data.success && data.activeSource && data.activeSource !== 'none';
+    const isAuthActive = Boolean(data.success && data.activeSource && data.activeSource !== 'none');
+    _isYouTubeAuthHealthy = isAuthActive;
+
+    if (topbarCookieBadge) {
+      topbarCookieBadge.dataset.authActive = isAuthActive ? 'true' : 'false';
+    }
 
     if (isAuthActive) {
       if (badgeEl) {
@@ -1254,32 +1261,37 @@ export async function checkYouTubeAuthStatus() {
 }
 window.checkYouTubeAuthStatus = checkYouTubeAuthStatus;
 
-export async function testCookies() {
+export async function testCookies(options = {}) {
+  const shouldOpenLoginOnFail = Boolean(options && options.openLoginOnFail === true);
   const currentLang = localStorage.getItem('haytool_user_lang') || 'tr';
-  showToast(currentLang === 'en' ? 'Verifying YouTube cookies...' : 'YouTube çerezleri doğrulanıyor...', 'info');
+  showToast(currentLang === 'en' ? 'Verifying YouTube session...' : 'YouTube oturumu doğrulanıyor...', 'info');
 
   try {
-    // Masaüstü uygulamasındaysak WebView2 bellek çerezlerini anında diske senkronize et
-    if (window.chrome?.webview?.hostObjects?.playerBridge?.syncCookies) {
-      try {
-        window.chrome.webview.hostObjects.playerBridge.syncCookies();
-        await new Promise(r => setTimeout(r, 600));
-      } catch (err) {}
-    }
-
     const res = await fetch('/api/test-cookies');
     const data = await res.json();
-    if (data.success) {
-      showToast(data.message || 'Çerezler başarıyla doğrulandı.', 'success');
-    } else {
-      showToast(data.error || 'Çerez doğrulama başarısız.', 'warning');
-    }
     await checkYouTubeAuthStatus();
+    if (data.success) {
+      showToast(data.message || 'YouTube oturumu başarıyla doğrulandı.', 'success');
+    } else {
+      showToast(data.error || 'YouTube oturumu doğrulanamadı.', 'warning');
+      if (shouldOpenLoginOnFail) {
+        await openYouTubeLogin();
+      }
+    }
   } catch (e) {
     showToast('Sunucu ile iletişim hatası.', 'error');
   }
 }
 window.testCookies = testCookies;
+
+export async function handleCookieBadgeClick() {
+  if (!_isYouTubeAuthHealthy) {
+    await openYouTubeLogin();
+    return;
+  }
+  await testCookies({ openLoginOnFail: true });
+}
+window.handleCookieBadgeClick = handleCookieBadgeClick;
 
 export async function logoutYouTube() {
   const currentLang = localStorage.getItem('haytool_user_lang') || 'tr';
@@ -1307,23 +1319,20 @@ window.logoutYouTube = logoutYouTube;
 
 export async function openYouTubeLogin() {
   const currentLang = localStorage.getItem('haytool_user_lang') || 'tr';
-  const loginUrl = 'https://accounts.google.com/ServiceLogin?service=youtube&continue=https%3A%2F%2Fwww.youtube.com';
+  showToast(currentLang === 'en' ? 'Opening YouTube login window...' : 'YouTube oturum açma penceresi açılıyor...', 'info');
 
-  // WebView2 içinde mi kontrol et (HaYTooL Player içinde çalışıyor muyuz?)
-  const isWebView2 = typeof window.chrome !== 'undefined' && typeof window.chrome.webview !== 'undefined';
-
-  if (isWebView2) {
-    // Player içindeyiz: mevcut WebView2 penceresini YouTube login'e yönlendir.
-    // NavigationCompleted → SyncYouTubeCookiesToFileAsync → cookies.txt güncellenir.
-    showToast(currentLang === 'en' ? 'Redirecting to YouTube login...' : 'YouTube giriş sayfasına yönlendiriliyor...', 'info');
-    window.location.href = loginUrl;
-  } else {
-    // Normal tarayıcıda: API aracılığıyla dahili player aç
-    showToast(currentLang === 'en' ? 'Opening YouTube login window...' : 'YouTube oturum açma sayfası açılıyor...', 'info');
+  // Masaüstü uygulamasındaysak sağ tık tepsi menüsündeki "YouTube'da Oturum Aç" ile birebir aynı C# penceresini aç
+  if (window.chrome?.webview?.hostObjects?.playerBridge?.openYouTubeLoginWindow) {
     try {
-      await fetch('/api/open-youtube-login', { method: 'POST' });
+      window.chrome.webview.hostObjects.playerBridge.openYouTubeLoginWindow();
+      return;
     } catch (e) {}
   }
+
+  // Harici tarayıcıdan erişiliyorsa arka uç üzerinden aynı dahili oturum penceresini tetikle
+  try {
+    await fetch('/api/open-youtube-login', { method: 'POST' });
+  } catch (e) {}
 }
 window.openYouTubeLogin = openYouTubeLogin;
 

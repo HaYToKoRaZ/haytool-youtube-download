@@ -430,9 +430,30 @@ export function getCookieArgs(settings = {}) {
   return [];
 }
 
-// Türkçe Açıklama: Birden çok Netscape çerez dosyasını tek dosyada birleştirir. Aynı (alan adı + isim)
-// çerezinde son dosya öncekini ezer; bu yüzden bin/ (tam oturum) kök dosyanın üzerine yazılır.
-// Sonuç her çağrıda taze üretilir; hiçbir çerez yoksa null döner.
+// Türkçe Açıklama: Birden çok Netscape çerez dosyasını birleştirip her yt-dlp çağrısı için
+// İZOLE tek-kullanımlık geçici dosya üretir. Böylece yt-dlp çıkışta dosyaya geri yazdığında
+// ana cookies.txt bozulmaz ve paralel yt-dlp süreçleri birbirinin çerez dosyasını ezmez.
+let _mergedCookieSeq = 0;
+let _lastCookieTempCleanupAt = 0;
+
+function cleanupOldTempCookieFiles(tempDir) {
+  const now = Date.now();
+  if (now - _lastCookieTempCleanupAt < 5 * 60 * 1000) return;
+  _lastCookieTempCleanupAt = now;
+  try {
+    const entries = fs.readdirSync(tempDir);
+    const maxAgeMs = 6 * 60 * 60 * 1000; // 6 saatten eski geçici kopyaları temizle
+    for (const name of entries) {
+      if (!name.startsWith('haytool_cookies_') || !name.endsWith('.txt')) continue;
+      const full = path.join(tempDir, name);
+      try {
+        const st = fs.statSync(full);
+        if (now - st.mtimeMs > maxAgeMs) fs.unlinkSync(full);
+      } catch (_) {}
+    }
+  } catch (_) {}
+}
+
 function mergeCookieFiles(filePaths) {
   const cookieMap = new Map();
   for (const fp of filePaths) {
@@ -450,7 +471,10 @@ function mergeCookieFiles(filePaths) {
 
   if (cookieMap.size === 0) return null;
 
-  const mergedPath = path.join(getLocalTempDir(), 'haytool_cookies_merged.txt');
+  const tempDir = getLocalTempDir();
+  cleanupOldTempCookieFiles(tempDir);
+  _mergedCookieSeq = (_mergedCookieSeq + 1) % 1000000;
+  const mergedPath = path.join(tempDir, `haytool_cookies_${process.pid}_${Date.now()}_${_mergedCookieSeq}.txt`);
   const merged = '# Netscape HTTP Cookie File\n' + Array.from(cookieMap.values()).join('\n') + '\n';
   fs.writeFileSync(mergedPath, merged, 'utf8');
   return mergedPath;

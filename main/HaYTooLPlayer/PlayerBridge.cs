@@ -123,6 +123,14 @@ namespace HaYTooLPlayer
             });
         }
 
+        public void openYouTubeLoginWindow()
+        {
+            _mainWindow.Dispatcher.Invoke(() =>
+            {
+                _mainWindow.OpenYouTubeCookieWindow("https://accounts.google.com/ServiceLogin?service=youtube&continue=https%3A%2F%2Fwww.youtube.com%2Frobots.txt", false);
+            });
+        }
+
         public void openDevTools()
         {
             _mainWindow.Dispatcher.Invoke(() =>

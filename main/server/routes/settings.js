@@ -181,25 +181,44 @@ router.get('/youtube-auth-status', localhostOnly, async (req, res) => {
   let hasValidCookies = false;
   let expired = false;
   let activeSource = 'none';
+  let newestCookieMtimeMs = 0;
 
   for (const file of [rootCookiesTxt, binCookiesTxt]) {
+    try {
+      if (fs.existsSync(file)) {
+        const st = fs.statSync(file);
+        if (st.mtimeMs > newestCookieMtimeMs) newestCookieMtimeMs = st.mtimeMs;
+      }
+    } catch (_) {}
     const info = inspectCookieFile(file);
-    if (info.valid) {
+    if (info.valid && !hasValidCookies) {
       hasValidCookies = true;
       activeSource = 'cookies.txt';
-      break;
     }
     if (info.expired) expired = true;
   }
 
-  // Periyodik sağlık denetimi oturumu geçersiz bulduysa (sunucu YouTube'a sorup doğruladıysa) rozeti kırmızı göster.
+  // Periyodik sağlık denetimi oturumu geçersiz bulduysa dikkate al; ancak çerez dosyası son kontrolden
+  // DAHA YENİ ise (kullanıcı tepsi/ayarlar üzerinden yeni oturum açtıysa) veya ?verify=1 istendiyse
+  // eski kırmızı bayrağı kullanmak yerine anında hafif HTTP doğrulaması yapıp SSE ile tüm arayüzü yeşile çevir!
   let verified = null;
+  const forceVerify = req.query && req.query.verify === '1';
   try {
-    const { getLastCookieHealth } = await import('../services/cookieHealth.js');
-    const last = getLastCookieHealth();
+    const { getLastCookieHealth, isYouTubeSessionHealthy, publishCookieHealth } = await import('../services/cookieHealth.js');
+    let last = getLastCookieHealth();
+
+    if (hasValidCookies && (forceVerify || !last || newestCookieMtimeMs > last.checkedAt)) {
+      const liveHealthy = await isYouTubeSessionHealthy();
+      publishCookieHealth(liveHealthy);
+      last = getLastCookieHealth();
+    } else if (!hasValidCookies && forceVerify) {
+      publishCookieHealth(false);
+      last = getLastCookieHealth();
+    }
+
     if (last) {
       verified = last.healthy;
-      if (hasValidCookies && last.healthy === false) {
+      if (hasValidCookies && last.healthy === false && newestCookieMtimeMs <= last.checkedAt) {
         hasValidCookies = false;
         activeSource = 'none';
       }
@@ -226,7 +245,7 @@ router.get('/youtube-auth-status', localhostOnly, async (req, res) => {
  */
 router.post('/open-youtube-login', localhostOnly, (req, res) => {
   try {
-    const loginUrl = 'https://accounts.google.com/ServiceLogin?service=youtube&continue=https%3A%2F%2Fwww.youtube.com';
+    const loginUrl = 'https://accounts.google.com/ServiceLogin?service=youtube&continue=https%3A%2F%2Fwww.youtube.com%2Frobots.txt';
 
     if (process.platform === 'win32') {
       const rootPlayerExe = path.resolve(process.cwd(), 'Multimedia HaYTooL.exe');
@@ -272,6 +291,7 @@ router.post('/logout-youtube', localhostOnly, (req, res) => {
     if (process.platform === 'win32') {
       const localAppData = process.env.LOCALAPPDATA || '';
       const cookieFiles = [
+        path.join(localAppData, 'HaYTooLPlayer_Auth', 'EBWebView', 'Default', 'Network', 'Cookies'),
         path.join(localAppData, 'HaYTooLPlayer_Main', 'EBWebView', 'Default', 'Network', 'Cookies'),
         path.join(localAppData, 'HaYTooLPlayer', 'EBWebView', 'Default', 'Network', 'Cookies'),
         path.join(localAppData, 'HaYTooLPlayer_Silent', 'EBWebView', 'Default', 'Network', 'Cookies')
@@ -289,6 +309,10 @@ router.post('/logout-youtube', localhostOnly, (req, res) => {
         exec(`"${activeLauncher}" LOGOUT`, () => {});
       }
     }
+
+    import('../services/cookieHealth.js').then(({ publishCookieHealth }) => {
+      publishCookieHealth(false);
+    }).catch(() => {});
 
     console.log('[YouTube Logout] YouTube oturumu kapatıldı ve yerel çerezler temizlendi.');
     res.json({
@@ -364,7 +388,7 @@ router.post('/refresh-youtube-cookies', localhostOnly, (req, res) => {
  * @inner
  * @returns {void}
  */
-router.post('/save-cookies-txt', localhostOnly, (req, res) => {
+router.post('/save-cookies-txt', localhostOnly, async (req, res) => {
   const { content } = req.body;
   if (typeof content !== 'string') {
     return res.status(400).json({ success: false, error: 'Geçersiz çerez içeriği.' });
@@ -372,16 +396,24 @@ router.post('/save-cookies-txt', localhostOnly, (req, res) => {
 
   const rootCookiesTxt = path.join(dataRootDir, 'cookies.txt');
   try {
+    const { isYouTubeSessionHealthy, publishCookieHealth } = await import('../services/cookieHealth.js');
     if (!content.trim()) {
       if (fs.existsSync(rootCookiesTxt)) {
         fs.unlinkSync(rootCookiesTxt);
       }
+      publishCookieHealth(false);
       return res.json({ success: true, message: 'cookies.txt dosyası kaldırıldı.' });
     }
 
     fs.writeFileSync(rootCookiesTxt, content.trim(), 'utf8');
-    console.log('[Çerez Yönetimi] cookies.txt dosyası başarıyla kaydedildi.');
-    res.json({ success: true, message: 'cookies.txt başarıyla kaydedildi ve etkinleştirildi.' });
+    const healthy = await isYouTubeSessionHealthy();
+    publishCookieHealth(healthy);
+    console.log(`[Çerez Yönetimi] cookies.txt dosyası kaydedildi (Oturum Sağlığı: ${healthy}).`);
+    res.json({
+      success: healthy,
+      message: healthy ? 'cookies.txt kaydedildi ve YouTube oturumu doğrulandı.' : undefined,
+      error: healthy ? undefined : 'cookies.txt kaydedildi ancak içinde aktif bir YouTube oturumu bulunamadı.'
+    });
   } catch (err) {
     console.error('[Çerez Kaydetme Hatası]:', err.message);
     res.status(500).json({ success: false, error: err.message });
@@ -389,7 +421,7 @@ router.post('/save-cookies-txt', localhostOnly, (req, res) => {
 });
 
 /**
- * WebView2 oturum çerezlerinin (cookies.txt) YouTube için geçerli olup olmadığını test eder.
+ * YouTube oturum çerezlerinin (cookies.txt) gerçekten aktif bir YouTube oturumuna sahip olup olmadığını doğrular.
  * 
  * @name GET /api/test-cookies
  * @function
@@ -400,12 +432,6 @@ router.post('/save-cookies-txt', localhostOnly, (req, res) => {
  */
 router.get('/test-cookies', localhostOnly, async (req, res) => {
   const result = await testCookiesValidity();
-  if (result.success) {
-    try {
-      const { publishCookieHealth } = await import('../services/cookieHealth.js');
-      publishCookieHealth(true);
-    } catch (e) {}
-  }
   res.json(result);
 });
 
@@ -1275,49 +1301,47 @@ export function ensureFfmpeg() {
   return Promise.reject(err);
 }
 
-// WebView2 oturum çerezlerinin (cookies.txt) geçerliliğini test eden fonksiyon
-export function testCookiesValidity() {
-  return new Promise((resolve) => {
-    const db = readDb();
-    const settings = db.settings || {};
-    const cookieArgs = getCookieArgs(settings);
+// YouTube oturum çerezlerinin (cookies.txt) gerçek oturum sağlığını doğrulayan fonksiyon
+export async function testCookiesValidity() {
+  const rootCookiesTxt = path.join(dataRootDir, 'cookies.txt');
+  const binCookiesTxt = path.join(dataRootDir, 'bin', 'cookies.txt');
 
-    if (cookieArgs.length === 0) {
-      return resolve({ success: true, message: 'Aktif bir çerez kaynağı bulunmuyor (Anonim mod).' });
-    }
+  let hasValidFile = false;
+  let hasExpiredFile = false;
+  for (const file of [rootCookiesTxt, binCookiesTxt]) {
+    const info = inspectCookieFile(file);
+    if (info.valid) hasValidFile = true;
+    if (info.expired) hasExpiredFile = true;
+  }
 
-    const args = [
-      ...cookieArgs,
-      '--simulate',
-      '--js-runtimes', `node:${process.execPath}`,
-      'ytsearch1:test cookie liveness'
-    ];
-    
-    console.log(`[Çerez Testi] yt-dlp çerez testi başlatılıyor (${cookieArgs.join(' ')})`);
-    const proc = spawnYtdlp(args);
-    let errorOutput = '';
-    
-    proc.stderr.on('data', (data) => {
-      errorOutput += data.toString();
-    });
-    
-    const timer = setTimeout(() => {
-      proc.kill();
-      resolve({ success: false, error: 'Zaman aşımı: Çerez veritabanı kilitli veya yanıt vermiyor.' });
-    }, 10000);
-    
-    proc.on('close', (code) => {
-      clearTimeout(timer);
-      if (code === 0) {
-        let srcName = cookieArgs[0] === '--cookies' ? 'cookies.txt dosyası' : cookieArgs[1];
-        resolve({ success: true, message: `Çerezler başarıyla okundu ve YouTube tarafından doğrulandı (${srcName}).` });
-      } else {
-        let userFriendlyError = errorOutput.trim();
-        userFriendlyError = `Çerez doğrulama uyarısı (Kod: ${code}): ${userFriendlyError.slice(0, 150)}`;
-        resolve({ success: false, error: userFriendlyError });
-      }
-    });
-  });
+  const { isYouTubeSessionHealthy, publishCookieHealth } = await import('../services/cookieHealth.js');
+
+  if (!hasValidFile) {
+    publishCookieHealth(false);
+    return {
+      success: false,
+      expired: hasExpiredFile,
+      error: hasExpiredFile
+        ? 'YouTube oturum çerezlerinin süresi dolmuş. Lütfen yeniden oturum açın.'
+        : 'Aktif bir YouTube oturumu bulunamadı.'
+    };
+  }
+
+  console.log('[Çerez Testi] Gerçek YouTube oturum sağlığı doğrulanıyor (/feed/history)...');
+  const healthy = await isYouTubeSessionHealthy();
+  publishCookieHealth(healthy);
+
+  if (healthy) {
+    return {
+      success: true,
+      message: 'YouTube oturumu aktif ve izleme geçmişi erişimi doğrulandı.'
+    };
+  }
+
+  return {
+    success: false,
+    error: 'YouTube oturum çerezleriniz düşmüş veya geçersiz. Oturum açma penceresinden yenileyebilirsiniz.'
+  };
 }
 
 const _ffmpegVersionCache = new Map();

@@ -673,7 +673,7 @@ export function fetchChannelVideosXml(channelId) {
  * @param {number} limit Alınacak maksimum video sayısı
  * @returns {Promise<object>} Video listesini içeren nesne
  */
-export function fetchChannelVideosYtdlp(channelId, limit) {
+export function fetchChannelVideosYtdlp(channelId, limit, useCookies = false) {
   return new Promise(async (resolve, reject) => {
     const db = readDb();
     const settings = db.settings || {};
@@ -708,10 +708,13 @@ export function fetchChannelVideosYtdlp(channelId, limit) {
     if (settings.lang) {
       args.push('--extractor-args', `youtube:lang=${settings.lang}`);
     }
-    // Oturum & Azerbaycan/Bölge çerezlerini kanal taramasına bağla (Bölgesel engelleri aşar)
-    const cookieArgs = getCookieArgs(settings);
-    if (cookieArgs && cookieArgs.length > 0) {
-      args.push(...cookieArgs);
+    // Normal herkese açık kanal taramalarında hesap çerezini her 15 dakikada bir 15 paralel süreçle yorma (oturum rotasyonunu önler);
+    // yalnızca anonim tarama erişim engeli (geo-block/sign-in) alırsa tek kanal için çerezli yedek deneme yapılır.
+    if (useCookies) {
+      const cookieArgs = getCookieArgs(settings);
+      if (cookieArgs && cookieArgs.length > 0) {
+        args.push(...cookieArgs);
+      }
     }
     let targetUrl;
     if (channelId.startsWith('http://') || channelId.startsWith('https://')) {
@@ -799,8 +802,14 @@ export function fetchChannelVideosYtdlp(channelId, limit) {
       }
 
       if (items.length === 0 && code !== 0) {
-        const isGeoBlocked = /Bu kanal kullan|This channel is not available|Geo-blocked|Private video|Sign in/i.test(stderr);
-        const cleanMsg = isGeoBlocked 
+        const isRestrictedOrGeo = /Bu kanal kullan|This channel is not available|Geo-blocked|Private video|Sign in|confirm your age/i.test(stderr);
+        if (!useCookies && isRestrictedOrGeo) {
+          const fallbackCookieArgs = getCookieArgs(settings);
+          if (fallbackCookieArgs && fallbackCookieArgs.length > 0) {
+            return fetchChannelVideosYtdlp(channelId, limit, true).then(resolve).catch(reject);
+          }
+        }
+        const cleanMsg = isRestrictedOrGeo 
           ? 'Bölgesel erişim kısıtlaması (Geo-blocked)'
           : (stderr.trim().split('\n').filter(l => l.includes('ERROR:') || l.includes('Error')).pop() || `Exit code ${code}`).trim();
         return reject(new Error(cleanMsg));
@@ -1131,6 +1140,14 @@ export async function checkSingleChannelRss(channel, isFirstStart = false) {
                 shouldDownload = false;
                 historyItem.status = 'ignored';
                 console.log(`[RSS] "${channel.name}" kanalında otomatik indirme kapalı. Atlandı: "${item.title}"`);
+              } else if (!publishedAt) {
+                shouldDownload = false;
+                historyItem.status = 'waiting_duration';
+                console.log(`[RSS] "${channel.name}" kanalında yayın tarihi henüz alınamadı (ağ bekleniyor). Analiz için beklemeye alındı: "${item.title}"`);
+              } else if (evaluateHistoricalStatus(freshDb, channel, videoId, publishedAt) === true) {
+                shouldDownload = false;
+                historyItem.status = 'ignored';
+                console.log(`[RSS] "${channel.name}" kanalında tarihi geçmiş eski video tespit edildi, kuyruğa alınmadı: "${item.title}" (${publishedAt})`);
               } else if (liveHandling === 'ignore_live' && (duration === 'upcoming' || duration === 'live')) {
                 shouldDownload = false;
                 historyItem.status = 'ignored';
@@ -1271,6 +1288,50 @@ function buildFakapPairIfEligible(db, videoInfo, extraHistoryList = []) {
 }
 
 /**
+ * Bir videonun kanal geçmişine göre "tarihi geçmiş eski video" olup olmadığını belirler.
+ * Yayın tarihi henüz ağ hatası nedeniyle alınamamışsa `null` döner (eski kabul edilip çöpe atılmaz!).
+ *
+ * @param {object} db Veritabanı nesnesi
+ * @param {object} channel Kanal yapılandırması ({ id, name, addedAt })
+ * @param {string} videoId Kontrol edilen video ID'si (kendi kaydı hariç tutulur)
+ * @param {string} dateStr Yayın tarihi ISO metni
+ * @returns {boolean|null} true = eski video, false = yeni video, null = tarih henüz bilinmiyor
+ */
+function evaluateHistoricalStatus(db, channel, videoId, dateStr) {
+  if (!dateStr || dateStr === '-') return null;
+  const pTime = new Date(dateStr).getTime();
+  if (isNaN(pTime) || pTime <= 0) return null;
+
+  const chId = channel?.id || '';
+  const chName = channel?.name || '';
+  const channelHistory = (db?.history || []).filter(h =>
+    h.id !== videoId &&
+    ((chId && h.channelId === chId) || (chName && h.channelName === chName)) &&
+    h.publishedAt &&
+    h.publishedAt !== '-'
+  );
+
+  let latestHistoryTime = 0;
+  if (channelHistory.length > 0) {
+    const validTimes = channelHistory.map(h => new Date(h.publishedAt).getTime()).filter(t => !isNaN(t) && t > 0);
+    if (validTimes.length > 0) {
+      latestHistoryTime = Math.max(...validTimes);
+    }
+  }
+
+  if (latestHistoryTime > 0) {
+    return pTime < (latestHistoryTime - 60000);
+  }
+  if (channel?.addedAt) {
+    const addedTime = new Date(channel.addedAt).getTime();
+    if (!isNaN(addedTime) && pTime < (addedTime - 60000)) {
+      return true;
+    }
+  }
+  return (Date.now() - pTime) > (48 * 60 * 60 * 1000);
+}
+
+/**
  * Veritabanındaki süresi veya yayınlanma tarihi eksik olan videoların detaylarını arka planda tamamlar.
  */
 export async function resolveMissingDurations() {
@@ -1323,18 +1384,33 @@ export async function resolveMissingDurations() {
     if (item.status === 'ignored' && item.hidden === true) continue;
     if (item.duration === '-' && item.publishedAt && item.publishedAt !== '-') continue;
 
-    // Türkçe Açıklama: Süresi çözümlenmeyi bekleyen (waiting_duration) videolardan süresi netleşmiş olanları denetler.
-    // Eğer süresi çözülmüşse veya '-' olarak işaretlenmişse ve kanal Shorts istemiyorsa göz ardı eder, aksi halde kuyruğa alır.
-    if (item.status === 'waiting_duration' && item.duration) {
+    // Türkçe Açıklama: Süresi/yayın tarihi çözümlenmeyi bekleyen (waiting_duration) videolardan her ikisi de netleşmiş olanları denetler.
+    if (item.status === 'waiting_duration' && item.duration && item.publishedAt) {
       const dbChannels = db.channels || [];
       const channelConfig = dbChannels.find(c => c.id === item.channelId);
+      const autoDownload = db.settings?.autoDownload !== false && (channelConfig ? channelConfig.autoDownload !== false : true);
       const downloadShorts = channelConfig ? channelConfig.downloadShorts !== false : true;
       const shortsLimit = (channelConfig && channelConfig.shortsDurationLimit !== undefined) ? channelConfig.shortsDurationLimit : 180;
+      const liveHandling = db.settings?.liveStreamHandling || 'instant_retry';
       
       const finalDuration = item.duration;
       const isShort = finalDuration !== '-' && isShortDuration(finalDuration, shortsLimit);
+      const histEval = evaluateHistoricalStatus(db, channelConfig || { id: item.channelId, name: item.channelName }, item.id, item.publishedAt);
       
-      if (!downloadShorts && isShort) {
+      if (!autoDownload || item.publishedAt === '-' || histEval === true) {
+        item.status = 'ignored';
+        updated = true;
+        console.log(`[resolveMissingDurations Recovery] Tarihi geçmiş veya oto-indirme dışı video göz ardı edildi: ${item.title} (${item.publishedAt})`);
+      } else if (liveHandling === 'ignore_live' && (finalDuration === 'upcoming' || finalDuration === 'live')) {
+        item.status = 'ignored';
+        updated = true;
+      } else if (liveHandling === 'vod_only' && (finalDuration === 'upcoming' || finalDuration === 'live')) {
+        item.status = finalDuration === 'upcoming' ? 'upcoming' : 'waiting_live_processing';
+        updated = true;
+      } else if (finalDuration === 'upcoming') {
+        item.status = 'upcoming';
+        updated = true;
+      } else if (!downloadShorts && isShort) {
         item.status = 'ignored';
         updated = true;
         console.log(`[resolveMissingDurations Recovery] Kısa video tespit edildi ve kanal Shorts istemiyor. Göz ardı ediliyor: ${item.title}`);
@@ -1438,16 +1514,32 @@ export async function resolveMissingDurations() {
         }
 
 
-        if (item.status === 'waiting_duration' && (duration || item.duration === '-')) {
+        if (item.status === 'waiting_duration' && (duration || item.duration === '-') && item.publishedAt) {
           const dbChannels = db.channels || [];
           const channelConfig = dbChannels.find(c => c.id === item.channelId);
+          const autoDownload = db.settings?.autoDownload !== false && (channelConfig ? channelConfig.autoDownload !== false : true);
           const downloadShorts = channelConfig ? channelConfig.downloadShorts !== false : true;
           const shortsLimit = (channelConfig && channelConfig.shortsDurationLimit !== undefined) ? channelConfig.shortsDurationLimit : 180;
+          const liveHandling = db.settings?.liveStreamHandling || 'instant_retry';
           
           const finalDuration = duration || item.duration || '-';
           const isShort = finalDuration !== '-' && isShortDuration(finalDuration, shortsLimit);
+          const histEval = evaluateHistoricalStatus(db, channelConfig || { id: item.channelId, name: item.channelName }, item.id, item.publishedAt);
           
-          if (!downloadShorts && isShort) {
+          if (!autoDownload || item.publishedAt === '-' || histEval === true) {
+            item.status = 'ignored';
+            itemUpdated = true;
+            console.log(`[resolveMissingDurations] Tarihi geçmiş veya oto-indirme dışı video göz ardı edildi: ${item.title} (${item.publishedAt})`);
+          } else if (liveHandling === 'ignore_live' && (finalDuration === 'upcoming' || finalDuration === 'live')) {
+            item.status = 'ignored';
+            itemUpdated = true;
+          } else if (liveHandling === 'vod_only' && (finalDuration === 'upcoming' || finalDuration === 'live')) {
+            item.status = finalDuration === 'upcoming' ? 'upcoming' : 'waiting_live_processing';
+            itemUpdated = true;
+          } else if (finalDuration === 'upcoming') {
+            item.status = 'upcoming';
+            itemUpdated = true;
+          } else if (!downloadShorts && isShort) {
             item.status = 'ignored';
             itemUpdated = true;
             console.log(`[resolveMissingDurations] Kısa video tespit edildi ve kanal Shorts izin vermiyor. Göz ardı ediliyor: ${item.title}`);
@@ -1458,7 +1550,8 @@ export async function resolveMissingDurations() {
           } else {
             item.status = 'waiting';
             itemUpdated = true;
-            console.log(`[resolveMissingDurations] Süre analizi tamamlandı (Süre: ${finalDuration}), video kuyruğa ekleniyor: ${item.title}`);
+            console.log(`[resolveMissingDurations] Süre ve tarih analizi tamamlandı (Süre: ${finalDuration}), video kuyruğa ekleniyor: ${item.title}`);
+            addTerminalLog(`[RSS Kurtarma] Ağ kesintisi sonrası yeni video doğrulandı ve kuyruğa alındı: "${item.title}" (${item.channelName || ''})`, 'success');
             const videoToQueue = {
               id: item.id,
               title: item.title,
@@ -1748,9 +1841,9 @@ export async function checkAllChannelsRssParallel() {
       } else {
         // Yeni video keşfedildi
         const checkIsHistorical = (dateStr) => {
-          if (!dateStr) return true; // Tarih yoksa güvenli mod: eski video kabul edilir
+          if (!dateStr) return false; // Tarih henüz alınamadıysa (anlık ağ kesintisi) peşinen eski sayma; aşağıda waiting_duration'a alınır
           const pTime = new Date(dateStr).getTime();
-          if (isNaN(pTime)) return true;
+          if (isNaN(pTime)) return false;
           const nowTime = Date.now();
           if (latestHistoryTime > 0) {
             return pTime < (latestHistoryTime - 60000);
@@ -1846,8 +1939,14 @@ export async function checkAllChannelsRssParallel() {
             const liveHandling = freshDb.settings?.liveStreamHandling || 'instant_retry';
 
             let shouldDownload = true;
-            if (isHistoricalVideo) {
-              // Tarihi geçmiş olduğu teyit edildiyse asla indirilmez
+            if (!publishedAt) {
+              // Yayın tarihi ağ kesintisi nedeniyle henüz alınamadıysa 'ignored' yapıp kaybetme;
+              // arka planda resolveMissingDurations tarihi ve süreyi çektiğinde yeni ise otomatik kuyruğa alır!
+              shouldDownload = false;
+              historyItem.status = 'waiting_duration';
+              console.log(`[RSS Paralel] "${channel.name}" kanalında yayın tarihi henüz okunamadı (ağ bekleniyor), analiz kuyruğuna alındı: "${item.title}"`);
+            } else if (isHistoricalVideo) {
+              // Tarihi geçmiş olduğu gerçek yayın tarihiyle teyit edildiyse indirilmez
               shouldDownload = false;
               historyItem.status = 'ignored';
               console.log(`[RSS Paralel] "${channel.name}" kanalında tarihi geçmiş eski video tespit edildi, kuyruğa alınmadı: "${item.title}" (${publishedAt})`);

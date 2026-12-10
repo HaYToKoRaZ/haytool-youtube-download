@@ -12,7 +12,6 @@ namespace HaYTooLPlayer
 {
     public partial class MainWindow : Window
     {
-        private System.Windows.Threading.DispatcherTimer? cookieKeepaliveTimer;
         private bool isSilentCookieRefresh = false;
         private TrayManager? _trayManager;
         private bool _isHookAdded = false;
@@ -260,22 +259,9 @@ namespace HaYTooLPlayer
 
         private void StartCookieKeepaliveTimer()
         {
-            try
-            {
-                cookieKeepaliveTimer = new System.Windows.Threading.DispatcherTimer();
-                cookieKeepaliveTimer.Interval = TimeSpan.FromMinutes(15);
-                cookieKeepaliveTimer.Tick += async (s, e) =>
-                {
-                    if (_uiUnloaded) return;
-                    try
-                    {
-                        await SyncYouTubeCookiesToFileAsync();
-                    }
-                    catch {}
-                };
-                cookieKeepaliveTimer.Start();
-            }
-            catch {}
+            // Ana oynatıcı penceresinin (HaYTooLPlayer_Main) mevcut cookies.txt dosyasını her 15 dakikada bir
+            // bayat/döndürülmüş çerezlerle ezmesi engellendi. Çerezler yalnızca izole oturum penceresinden
+            // (HaYTooLPlayer_Auth -> youtube.com/robots.txt) dondurulmuş olarak dışa aktarılır.
         }
 
         [DllImport("user32.dll")]
@@ -525,6 +511,20 @@ namespace HaYTooLPlayer
                             if (TrayManager.IsHeadlessCliCommand(path))
                             {
                                 _trayManager?.SendCommandToNode(path.Trim());
+                                return;
+                            }
+
+                            // Tepsi, Ayarlar veya harici tarayıcıdan gelen oturum açma / kapatma sinyalleri
+                            // ana pencereyi öne getirmeden doğrudan izole oturum yöneticisinde işlenir.
+                            if (path == "LOGOUT" || path == "/logout" || path == "/logout-youtube")
+                            {
+                                _ = ClearYouTubeSessionAsync();
+                                return;
+                            }
+
+                            if (path.Contains("accounts.google.com", StringComparison.OrdinalIgnoreCase))
+                            {
+                                OpenYouTubeCookieWindow(path, isBackgroundStartup: false);
                                 return;
                             }
 
@@ -1169,29 +1169,41 @@ namespace HaYTooLPlayer
         }
 
         // Türkçe Açıklama: WebView2 içindeki YouTube oturum çerezlerini Netscape cookies.txt formatında kök dizine yazar.
-        public async System.Threading.Tasks.Task SyncYouTubeCookiesToFileAsync()
+        private async System.Threading.Tasks.Task NotifyBackendCookiesUpdatedAsync()
         {
             try
             {
-                if (webView == null || webView.CoreWebView2 == null) return;
-
-                // 1. Yalnızca YouTube sayfasındayken taze token keepalive pingi at
-                try
+                using (var http = new System.Net.Http.HttpClient { Timeout = TimeSpan.FromSeconds(6) })
                 {
-                    string currentUrl = await webView.CoreWebView2.ExecuteScriptAsync("window.location.hostname");
-                    if (currentUrl != null && currentUrl.Contains("youtube.com"))
-                    {
-                        await webView.CoreWebView2.ExecuteScriptAsync("fetch('https://www.youtube.com/generate_204', {credentials: 'include', mode: 'no-cors'}).catch(()=>{})");
-                    }
+                    string verifyUrl = GetAppUrl().TrimEnd('/') + "/api/youtube-auth-status?verify=1";
+                    await http.GetAsync(verifyUrl);
                 }
-                catch {}
+            }
+            catch {}
+        }
 
-                var cookieManager = webView.CoreWebView2.CookieManager;
-                var cookies = await cookieManager.GetCookiesAsync("https://www.youtube.com");
-                if (cookies == null || cookies.Count == 0) return;
+        public async System.Threading.Tasks.Task SyncYouTubeCookiesToFileAsync(Microsoft.Web.WebView2.Core.CoreWebView2? customCoreWebView = null, bool overwriteExisting = false)
+        {
+            try
+            {
+                var targetCore = customCoreWebView ?? webView?.CoreWebView2;
+                if (targetCore == null) return;
 
                 string baseDir = AppDomain.CurrentDomain.BaseDirectory;
                 string rootDir = Directory.Exists(Path.Combine(baseDir, "public")) ? baseDir : (Directory.GetParent(baseDir)?.FullName ?? baseDir);
+                string rootCookiePath = Path.Combine(rootDir, "cookies.txt");
+                string baseCookiePath = Path.Combine(baseDir, "cookies.txt");
+
+                // Ana oynatıcı penceresinden (overwriteExisting == false) çağrıldığında:
+                // Eğer diskte zaten geçerli bir cookies.txt varsa asla üzerine yazma (YouTube embed rotasyonunun çerezi bozmasını önler).
+                if (!overwriteExisting && (File.Exists(rootCookiePath) || File.Exists(baseCookiePath)))
+                {
+                    return;
+                }
+
+                var cookieManager = targetCore.CookieManager;
+                var cookies = await cookieManager.GetCookiesAsync("https://www.youtube.com");
+                if (cookies == null || cookies.Count == 0) return;
 
                 bool hasLoginInfo = false;
                 System.Text.StringBuilder sb = new System.Text.StringBuilder();
@@ -1230,11 +1242,19 @@ namespace HaYTooLPlayer
                 {
                     var utf8NoBom = new System.Text.UTF8Encoding(false);
                     string cookieText = sb.ToString();
-                    _ = System.Threading.Tasks.Task.Run(() =>
+                    await System.Threading.Tasks.Task.Run(() =>
                     {
-                        try { File.WriteAllText(Path.Combine(rootDir, "cookies.txt"), cookieText, utf8NoBom); } catch {}
-                        try { File.WriteAllText(Path.Combine(baseDir, "cookies.txt"), cookieText, utf8NoBom); } catch {}
+                        try { File.WriteAllText(rootCookiePath, cookieText, utf8NoBom); } catch {}
+                        try
+                        {
+                            if (!string.Equals(Path.GetFullPath(rootCookiePath), Path.GetFullPath(baseCookiePath), StringComparison.OrdinalIgnoreCase))
+                            {
+                                File.WriteAllText(baseCookiePath, cookieText, utf8NoBom);
+                            }
+                        }
+                        catch {}
                     });
+                    _ = NotifyBackendCookiesUpdatedAsync();
                 }
             }
             catch {}
@@ -1282,27 +1302,42 @@ namespace HaYTooLPlayer
 
                 try { if (File.Exists(Path.Combine(rootDir, "cookies.txt"))) File.Delete(Path.Combine(rootDir, "cookies.txt")); } catch {}
                 try { if (File.Exists(Path.Combine(baseDir, "cookies.txt"))) File.Delete(Path.Combine(baseDir, "cookies.txt")); } catch {}
+                try
+                {
+                    string authCookiesDb = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "HaYTooLPlayer_Auth", "EBWebView", "Default", "Network", "Cookies");
+                    if (File.Exists(authCookiesDb)) File.Delete(authCookiesDb);
+                }
+                catch {}
+                _ = NotifyBackendCookiesUpdatedAsync();
             }
             catch {}
         }
 
         private static Window? _cookieWindowInstance = null;
 
-        // Türkçe Açıklama: YouTube oturum & çerez penceresini ana oynatıcı ile AYNI profil (HaYTooLPlayer_Main) altında açar.
-        // Açılışta arka planda gizli (Opacity=0, ekran dışında) açılır, çerezleri alır ve 30 sn sonra otomatik kapanır.
-        // Tepsi menüsünden veya manuel çağrıldığında ekranda görünür şekilde öne getirilir.
+        // Türkçe Açıklama: YouTube oturum & çerez penceresini İZOLE profil (HaYTooLPlayer_Auth) altında açar.
+        // Resmi yt-dlp rehberine uygun olarak Google girişi tamamlandığında ağır youtube.com ana sayfası yerine
+        // statik https://www.youtube.com/robots.txt adresine düşer; böylece YouTube arka plan RotateCookies
+        // rotasyonu tetiklenmeden çerezler dondurulmuş (uzun ömürlü) biçimde cookies.txt dosyasına kaydedilir,
+        // sunucu anında bilgilendirilerek rozet yeşile çevrilir ve pencere otomatik kapanır.
         public void OpenYouTubeCookieWindow(string? targetUrl = null, bool isBackgroundStartup = false)
         {
-            string finalUrl = string.IsNullOrEmpty(targetUrl)
-                ? "https://accounts.google.com/ServiceLogin?service=youtube&continue=https%3A%2F%2Fwww.youtube.com"
-                : targetUrl;
+            string defaultLoginUrl = "https://accounts.google.com/ServiceLogin?service=youtube&continue=https%3A%2F%2Fwww.youtube.com%2Frobots.txt";
+            string finalUrl = string.IsNullOrEmpty(targetUrl) ? defaultLoginUrl : targetUrl;
+            if (finalUrl.Contains("accounts.google.com") && finalUrl.Contains("continue=https%3A%2F%2Fwww.youtube.com") && !finalUrl.Contains("robots.txt"))
+            {
+                finalUrl = finalUrl.Replace("continue=https%3A%2F%2Fwww.youtube.com", "continue=https%3A%2F%2Fwww.youtube.com%2Frobots.txt");
+            }
+            else if (finalUrl.Equals("https://www.youtube.com", StringComparison.OrdinalIgnoreCase) || finalUrl.Equals("https://www.youtube.com/", StringComparison.OrdinalIgnoreCase))
+            {
+                finalUrl = defaultLoginUrl;
+            }
 
             try
             {
                 // Eğer pencere zaten açıksa
                 if (_cookieWindowInstance != null && _cookieWindowInstance.IsLoaded)
                 {
-                    // Manuel istek geldiyse (kullanıcı tıkladıysa), gizli pencereyi merkeze al ve görünür yap
                     if (!isBackgroundStartup)
                     {
                         _cookieWindowInstance.Width = 620;
@@ -1324,7 +1359,7 @@ namespace HaYTooLPlayer
 
                 var cookieWin = new Window
                 {
-                    Title = "HaYTooL - YouTube Oturum & Çerez (İşiniz bitince kapatabilirsiniz)",
+                    Title = "HaYTooL - YouTube Oturum Aç (Giriş tamamlanınca otomatik kapanır)",
                     WindowStartupLocation = isBackgroundStartup ? WindowStartupLocation.Manual : WindowStartupLocation.CenterScreen,
                     Width = isBackgroundStartup ? 1 : 620,
                     Height = isBackgroundStartup ? 1 : 650,
@@ -1341,49 +1376,67 @@ namespace HaYTooLPlayer
 
                 var wv = new Microsoft.Web.WebView2.Wpf.WebView2();
                 cookieWin.Content = wv;
+                bool cookiesExportedAndClosing = false;
 
                 cookieWin.Loaded += async (s, e) =>
                 {
                     try
                     {
-                        // Kritik: Ana oynatıcının CoreWebView2Environment örneğini paylaş!
-                        // Böylece %LOCALAPPDATA%\HaYTooLPlayer_Main içerisindeki kayıtlı Google/YouTube 
-                        // oturumu, kullanıcı adı, şifresi ve çerezleri eksiksiz paylaşılır.
-                        if (webView != null && webView.CoreWebView2 != null && webView.CoreWebView2.Environment != null)
-                        {
-                            await wv.EnsureCoreWebView2Async(webView.CoreWebView2.Environment);
-                        }
-                        else
-                        {
-                            string profileName = "HaYTooLPlayer_Main";
-                            string userDataFolder = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), profileName);
-                            bool useCpuRender = ReadIniSetting("playerGpuMode", "gpu").Equals("cpu", StringComparison.OrdinalIgnoreCase);
-                string browserArgs = useCpuRender
-                    ? "--autoplay-policy=no-user-gesture-required --disable-gpu --disable-gpu-compositing --disable-accelerated-video-decode"
-                    : "--autoplay-policy=no-user-gesture-required";
-                var options = new Microsoft.Web.WebView2.Core.CoreWebView2EnvironmentOptions(browserArgs);
-                            var env = await CoreWebView2Environment.CreateAsync(null, userDataFolder, options);
-                            await wv.EnsureCoreWebView2Async(env);
-                        }
+                        // İzole oturum profili: Ana oynatıcıdaki YouTube embed videoları bu oturumun çerezlerini döndüremez (rotate edemez)!
+                        string authProfileDir = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "HaYTooLPlayer_Auth");
+                        bool useCpuRender = ReadIniSetting("playerGpuMode", "gpu").Equals("cpu", StringComparison.OrdinalIgnoreCase);
+                        string browserArgs = useCpuRender
+                            ? "--autoplay-policy=no-user-gesture-required --disable-gpu --disable-gpu-compositing --disable-accelerated-video-decode"
+                            : "--autoplay-policy=no-user-gesture-required";
+                        var options = new Microsoft.Web.WebView2.Core.CoreWebView2EnvironmentOptions(browserArgs);
+                        var authEnv = await CoreWebView2Environment.CreateAsync(null, authProfileDir, options);
+                        await wv.EnsureCoreWebView2Async(authEnv);
 
-                        wv.CoreWebView2.NavigationCompleted += (navSender, navArgs) =>
+                        wv.CoreWebView2.NavigationCompleted += async (navSender, navArgs) =>
                         {
-                            // Sayfa yüklendiğinde çerezleri diske senkronize et; arka plan yenilemesiyse kısa süre sonra kapat
-                            if (navArgs.IsSuccess)
+                            try
                             {
-                                System.Threading.Tasks.Task.Run(async () =>
+                                string currentUri = wv.Source?.ToString() ?? "";
+                                // Kullanıcı giriş yapıp youtube.com ana sayfasına yönlendirildiyse hemen statik robots.txt'ye geçir (token rotasyonunu durdur)
+                                if (currentUri.StartsWith("https://www.youtube.com", StringComparison.OrdinalIgnoreCase) &&
+                                    !currentUri.StartsWith("https://www.youtube.com/robots.txt", StringComparison.OrdinalIgnoreCase) &&
+                                    !currentUri.Contains("RotateCookies") &&
+                                    !currentUri.Contains("accounts"))
                                 {
-                                    await System.Threading.Tasks.Task.Delay(2500);
-                                    await this.Dispatcher.InvokeAsync(async () =>
+                                    wv.CoreWebView2.Navigate("https://www.youtube.com/robots.txt");
+                                    return;
+                                }
+
+                                if (currentUri.StartsWith("https://www.youtube.com/robots.txt", StringComparison.OrdinalIgnoreCase) && !cookiesExportedAndClosing)
+                                {
+                                    var ytCookies = await wv.CoreWebView2.CookieManager.GetCookiesAsync("https://www.youtube.com");
+                                    bool loggedIn = ytCookies != null && ytCookies.Any(c =>
+                                        c.Name == "LOGIN_INFO" || c.Name == "__Secure-1PSID" || c.Name == "SID" || c.Name == "SAPISID");
+
+                                    if (loggedIn)
                                     {
-                                        await SyncYouTubeCookiesToFileAsync();
-                                        if (isBackgroundStartup && cookieWin != null && cookieWin.IsLoaded && cookieWin.Opacity == 0)
+                                        cookiesExportedAndClosing = true;
+                                        try
                                         {
-                                            try { cookieWin.Close(); } catch {}
+                                            await wv.CoreWebView2.ExecuteScriptAsync(@"
+                                                document.body.style.cssText = 'margin:0;height:100vh;display:flex;align-items:center;justify-content:center;background:#0f172a;color:#f8fafc;font-family:system-ui,sans-serif;text-align:center;';
+                                                document.body.innerHTML = '<div style=""padding:32px;background:#1e293b;border:1px solid rgba(34,197,94,0.4);border-radius:16px;max-width:420px;box-shadow:0 20px 40px rgba(0,0,0,0.4)""><div style=""font-size:42px;margin-bottom:12px"">✅</div><h2 style=""margin:0 0 8px;color:#4ade80;font-size:18px"">YouTube Oturumu Bağlandı!</h2><p style=""margin:0;color:#94a3b8;font-size:13px;line-height:1.5"">Çerezleriniz uzun ömürlü korumalı modda kaydedildi. Pencere otomatik kapatılıyor...</p></div>';
+                                            ");
                                         }
-                                    });
-                                });
+                                        catch {}
+
+                                        await SyncYouTubeCookiesToFileAsync(wv.CoreWebView2, overwriteExisting: true);
+                                        await System.Threading.Tasks.Task.Delay(1200);
+                                        try { if (cookieWin.IsLoaded) cookieWin.Close(); } catch {}
+                                    }
+                                    else if (!isBackgroundStartup)
+                                    {
+                                        // Henüz oturum yoksa Google giriş ekranına yönlendir
+                                        wv.CoreWebView2.Navigate("https://accounts.google.com/ServiceLogin?service=youtube&continue=https%3A%2F%2Fwww.youtube.com%2Frobots.txt");
+                                    }
+                                }
                             }
+                            catch {}
                         };
 
                         wv.CoreWebView2.Navigate(finalUrl);
@@ -1397,19 +1450,17 @@ namespace HaYTooLPlayer
                     }
                 };
 
-                // Arka plan yenileme penceresi takılı kalırsa en fazla 20 saniye sonra otomatik kapat
                 if (isBackgroundStartup)
                 {
                     System.Threading.Tasks.Task.Run(async () =>
                     {
-                        await System.Threading.Tasks.Task.Delay(20000);
-                        await this.Dispatcher.InvokeAsync(async () =>
+                        await System.Threading.Tasks.Task.Delay(15000);
+                        await this.Dispatcher.InvokeAsync(() =>
                         {
                             try
                             {
                                 if (cookieWin != null && cookieWin.IsLoaded && cookieWin.Opacity == 0)
                                 {
-                                    await SyncYouTubeCookiesToFileAsync();
                                     cookieWin.Close();
                                 }
                             }
@@ -1418,18 +1469,21 @@ namespace HaYTooLPlayer
                     });
                 }
 
-                // Pencere kapandığında taze çerezleri cookies.txt dosyasına yaz ve WebView2 kontrolünü bellekten düşür
+                // Pencere kapandığında henüz aktarılmadıysa çerezleri kaydet ve WebView2 kontrolünü bellekten düşür
                 cookieWin.Closed += async (s, e) =>
                 {
                     _cookieWindowInstance = null;
                     try
                     {
-                        await SyncYouTubeCookiesToFileAsync();
+                        if (!cookiesExportedAndClosing && wv?.CoreWebView2 != null)
+                        {
+                            await SyncYouTubeCookiesToFileAsync(wv.CoreWebView2, overwriteExisting: true);
+                        }
                     }
                     catch {}
                     try
                     {
-                        wv.Dispose();
+                        wv?.Dispose();
                     }
                     catch {}
                 };

@@ -5,7 +5,6 @@
 import fs from 'fs';
 import path from 'path';
 import { fileURLToPath } from 'url';
-import { triggerSilentCookieRefresh } from '../routes/settings.js';
 import { addTerminalLog, broadcast } from './sse.js';
 import { readDb } from '../database.js';
 
@@ -17,8 +16,7 @@ const rootDir = path.resolve(__dirname, '..', '..');
 // Oturum açıkken HTML içinde "LOGGED_IN":true veya "SESSION_INDEX" bulunur.
 // Anonim modda ise "LOGGED_IN":false döner veya giriş sayfasına yönlendirir.
 const CHECK_INTERVAL_MS = 30 * 60 * 1000; // 30 dakika
-const FIRST_CHECK_DELAY_MS = 45 * 1000;   // Sunucu açılışında arka plan yenilemesinin tamamlanması için 45 sn bekle
-const REFRESH_VERIFY_DELAY_MS = 25 * 1000; // Sessiz yenileme sonrası doğrulama beklemesi
+const FIRST_CHECK_DELAY_MS = 15 * 1000;   // Sunucu açılışında ilk gerçek oturum doğrulaması için 15 sn bekle
 
 let cookieHealthTimer = null;
 let lastCookieHealth = null; // { healthy: boolean, checkedAt: number } | null
@@ -52,10 +50,11 @@ export function buildCookieHeader() {
   for (const cookieFile of [rootCookiesTxt, binCookiesTxt]) {
     if (!fs.existsSync(cookieFile)) continue;
     const content = fs.readFileSync(cookieFile, 'utf8');
-    for (const line of content.split('\n')) {
-      const trimmed = line.trim();
-      if (!trimmed || trimmed.startsWith('#')) continue;
-      const parts = trimmed.split('\t');
+    for (const rawLine of content.split(/\r?\n/)) {
+      const trimmed = rawLine.trim();
+      const cleanLine = trimmed.startsWith('#HttpOnly_') ? trimmed.slice(10) : trimmed;
+      if (!cleanLine || cleanLine.startsWith('#')) continue;
+      const parts = cleanLine.split('\t');
       if (parts.length >= 7) {
         cookiesObj[parts[5]] = parts[6];
       }
@@ -107,36 +106,32 @@ export async function isYouTubeSessionHealthy() {
 }
 
 /**
- * Türkçe Açıklama: Çerez sağlık kontrolünü tek seferlik çalıştırır; geçersizse sessiz yenileme
- * dener, o da başarısız olursa kullanıcıya net bir bildirim gösterir.
+ * Türkçe Açıklama: Çerez sağlık kontrolünü çalıştırır; oturum düşmüşse üst bar rozetini anında kırmızıya
+ * çevirir ve kullanıcıyı tek tıkla oturum açabileceği konusunda bilgilendirir.
  */
 export async function runCookieHealthCheck() {
+  const hasCookieFileContent = Boolean(buildCookieHeader());
+  if (!hasCookieFileContent) {
+    publishCookieHealth(false);
+    return false;
+  }
+
   const healthy = await isYouTubeSessionHealthy();
   if (healthy) {
     publishCookieHealth(true);
     return true;
   }
 
-  addTerminalLog('[Çerez Sağlık] YouTube oturum çerezleri geçersiz tespit edildi. Sessiz yenileme deneniyor...', 'warning');
-  try {
-    await triggerSilentCookieRefresh();
-  } catch (e) {}
-
-  // Sessiz yenilemenin çerezleri yazmasını bekle, sonra tekrar doğrula
-  await new Promise(r => setTimeout(r, REFRESH_VERIFY_DELAY_MS));
-  const healthyAfter = await isYouTubeSessionHealthy();
-  if (healthyAfter) {
-    addTerminalLog('[Çerez Sağlık] YouTube çerezleri otomatik olarak yenilendi.', 'success');
-    publishCookieHealth(true);
-    return true;
-  }
-
-  addTerminalLog('[Çerez Sağlık] Otomatik yenileme başarısız. Lütfen Ayarlar → "YouTube\'da Oturum Aç" ile oturumunuzu yenileyin.', 'error');
-  broadcast('status_log', {
-    message: 'YouTube oturum çerezleriniz geçersiz! Ayarlar sekmesinden "YouTube\'da Oturum Aç" ile oturumunuzu yenileyin.',
-    type: 'error'
-  });
+  const wasPreviouslyUnhealthy = lastCookieHealth && lastCookieHealth.healthy === false;
   publishCookieHealth(false);
+
+  if (!wasPreviouslyUnhealthy) {
+    addTerminalLog('[Çerez Sağlık] YouTube oturum çerezleriniz düşmüş veya geçersiz. Üst bardaki kırmızı oturum noktasına tıklayarak yeniden giriş yapabilirsiniz.', 'error');
+    broadcast('status_log', {
+      message: 'YouTube oturumunuz düşmüş! Üst bardaki kırmızı oturum noktasına tıklayarak yeniden oturum açın.',
+      type: 'error'
+    });
+  }
   return false;
 }
 

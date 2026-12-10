@@ -1328,14 +1328,6 @@ if (process.argv.length <= 2) {
     }, 1000);
     setupPeriodicDiskSync();
 
-    // YouTube oturum çerezlerini açılışın ilk adımı olarak bağımsız şekilde tazele.
-    // Masaüstü uygulaması (TrayManager) aktifse MainWindow kendi CookieManager'ından senkronize edeceği için ikinci süreç başlatılmaz.
-    if (process.env.HAYTOOL_MANAGED_BY_TRAY !== '1') {
-      setTimeout(() => {
-        triggerSilentCookieRefresh();
-      }, 2000);
-    }
-    
     // Bozuk kanal kayıtlarını temizle
     const originalCount = db.channels.length;
     db.channels = db.channels.filter(c => c.name !== c.id);
@@ -1548,11 +1540,6 @@ if (process.argv.length <= 2) {
         setStartupRemoteScanScheduled(false);
       }
     }, 7000);
-
-    // YouTube Oturum Çerezlerini Periyodik Olarak Arka Planda Yenile (Her 30 dakikada bir)
-    setInterval(() => {
-      triggerSilentCookieRefresh();
-    }, 30 * 60 * 1000);
 
     // Tarayıcıyı / Oynatıcıyı aç (Kullanıcı tercihi veya varsayılan /downlist)
     if (process.env.HAYTOOL_MANAGED_BY_TRAY === '1') {

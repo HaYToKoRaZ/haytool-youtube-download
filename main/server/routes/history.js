@@ -19,9 +19,8 @@ import { downloadQueue, getCookieArgs, resolveItemDownloadUrl } from '../service
 import { deleteFakapVideo } from '../services/fakapService.js';import { ytdlpPath, getFfmpegPath, spawnYtdlp } from '../services/paths.js';
 import { resolveMissingDurations, fetchVideoDuration, checkSingleChannelRss, triggerChannelCheck, fetchDurationViaYtdlp } from '../services/rss.js';
 import { broadcast, addTerminalLog } from '../services/sse.js';
-import { triggerSilentCookieRefresh } from './settings.js';
 import { updateChannelFullInfo } from './channels.js';
-import { buildCookieHeader } from '../services/cookieHealth.js';
+import { buildCookieHeader, publishCookieHealth } from '../services/cookieHealth.js';
 import { closeActiveVideoStreams } from './streams.js';
 import { physicallyDeleteVideoFiles, getVideoRemainingMs, getVideoAutoDeleteReason, isRemoteStatusProtected } from '../services/autoDeleteService.js';
 import { isInsideFakap } from '../services/fakapPaths.js';
@@ -65,25 +64,27 @@ export async function syncVideoWatchtimeToYouTube(id, currentTime, title = '', o
     const rootCookiesTxt = path.join(dataRootDir, 'cookies.txt');
     const binCookiesTxt = path.join(dataRootDir, 'bin', 'cookies.txt');
     const cookiesObj = {};
-    // 1. Önce root sonra bin cookies oku ve birleştir
+    // 1. Önce root sonra bin cookies oku ve birleştir (#HttpOnly_ önekli çerezleri de koru)
     for (const cookieFile of [rootCookiesTxt, binCookiesTxt]) {
       if (!fs.existsSync(cookieFile)) continue;
       const cookieContent = fs.readFileSync(cookieFile, 'utf8');
-      for (const line of cookieContent.split('\n')) {
-        const trimmed = line.trim();
-        if (!trimmed || trimmed.startsWith('#')) continue;
-        const parts = trimmed.split('\t');
+      for (const rawLine of cookieContent.split(/\r?\n/)) {
+        const trimmed = rawLine.trim();
+        const cleanLine = trimmed.startsWith('#HttpOnly_') ? trimmed.slice(10) : trimmed;
+        if (!cleanLine || cleanLine.startsWith('#')) continue;
+        const parts = cleanLine.split('\t');
         if (parts.length >= 7) {
           cookiesObj[parts[5]] = parts[6];
         }
       }
     }
 
-    if (Object.keys(cookiesObj).length === 0) {
-      const warnMsg = `[İzleme Senkronu UYARI] YouTube oturum çerezi bulunamadığı için "${title || id}" süresi eşitlenemedi.`;
+    const sapisid = cookiesObj['SAPISID'] || cookiesObj['__Secure-1PAPISID'] || cookiesObj['__Secure-3PAPISID'] || '';
+    if (Object.keys(cookiesObj).length === 0 || !sapisid) {
+      const warnMsg = `[İzleme Senkronu UYARI] Aktif YouTube oturum çerezi bulunamadığı için "${title || cleanId}" süresi eşitlenemedi.`;
       addTerminalLog(warnMsg, 'warning');
-      triggerSilentCookieRefresh();
-      return { success: false, error: 'YouTube oturum çerezi bulunamadı.' };
+      publishCookieHealth(false);
+      return { success: false, loggedOut: true, error: 'YouTube oturum çerezi bulunamadı.' };
     }
 
     // bin/cookies.txt içinde SAPISID veya LOGIN_INFO varsa fakat root cookies.txt'te yoksa, bin dosyasını root'a kopyala
@@ -92,31 +93,26 @@ export async function syncVideoWatchtimeToYouTube(id, currentTime, title = '', o
     }
 
     const cookieHeader = Object.entries(cookiesObj).map(([k, v]) => `${k}=${v}`).join('; ');
-    const sapisid = cookiesObj['SAPISID'] || cookiesObj['__Secure-1PAPISID'] || cookiesObj['__Secure-3PAPISID'] || '';
     
     const now = Date.now();
-    let authHeader = '';
-    if (sapisid) {
-      const origin = 'https://www.youtube.com';
-      const hashStr = `${Math.floor(now / 1000)} ${sapisid} ${origin}`;
-      const sha1 = crypto.createHash('sha1').update(hashStr).digest('hex');
-      authHeader = `SAPISIDHASH ${Math.floor(now / 1000)}_${sha1}`;
-    }
+    const origin = 'https://www.youtube.com';
+    const hashStr = `${Math.floor(now / 1000)} ${sapisid} ${origin}`;
+    const sha1 = crypto.createHash('sha1').update(hashStr).digest('hex');
+    const authHeader = `SAPISIDHASH ${Math.floor(now / 1000)}_${sha1}`;
 
     const playerHeaders = {
       'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36',
       'Cookie': cookieHeader,
       'Content-Type': 'application/json',
       'Origin': 'https://www.youtube.com',
-      'Referer': `https://www.youtube.com/watch?v=${id}`,
+      'Referer': `https://www.youtube.com/watch?v=${cleanId}`,
+      'X-Goog-AuthUser': '0',
       'X-YouTube-Client-Name': '1',
-      'X-YouTube-Client-Version': '2.20240501.00.00'
+      'X-YouTube-Client-Version': '2.20240501.00.00',
+      'Authorization': authHeader
     };
-    if (authHeader) {
-      playerHeaders['Authorization'] = authHeader;
-    }
 
-    // 1. YouTube InnerTube Player API'den videoya özel playbackTracking endpoint'lerini al
+    // 1. YouTube InnerTube Player API'den videoya özel playbackTracking endpoint'lerini al ve oturumun gerçekten açık olduğunu doğrula
     const playerBody = {
       context: {
         client: {
@@ -127,7 +123,7 @@ export async function syncVideoWatchtimeToYouTube(id, currentTime, title = '', o
           userAgent: playerHeaders['User-Agent']
         }
       },
-      videoId: id,
+      videoId: cleanId,
       playbackContext: {
         contentPlaybackContext: {
           html5Preference: 'HTML5_PREF_WANTS'
@@ -136,6 +132,7 @@ export async function syncVideoWatchtimeToYouTube(id, currentTime, title = '', o
     };
 
     let tracking = {};
+    let isLoggedOutOnYouTube = false;
     try {
       const playerRes = await fetch('https://www.youtube.com/youtubei/v1/player', {
         method: 'POST',
@@ -143,11 +140,30 @@ export async function syncVideoWatchtimeToYouTube(id, currentTime, title = '', o
         body: JSON.stringify(playerBody)
       });
       const playerData = await playerRes.json();
+      const trackingGroups = playerData?.responseContext?.serviceTrackingParams;
+      if (Array.isArray(trackingGroups)) {
+        for (const grp of trackingGroups) {
+          if (Array.isArray(grp?.params) && grp.params.some(p => p && p.param === 'logged_out' && String(p.value) === '1')) {
+            isLoggedOutOnYouTube = true;
+            break;
+          }
+        }
+      }
       if (playerData && playerData.playbackTracking) {
         tracking = playerData.playbackTracking;
       }
     } catch (e) {
       console.warn('[YouTube Watchtime Sync] Player config çekilemedi:', e.message);
+    }
+
+    if (isLoggedOutOnYouTube) {
+      publishCookieHealth(false);
+      addTerminalLog(`[İzleme Senkronu UYARI] YouTube oturumu düşmüş (logged_out); "${title || cleanId}" YouTube geçmişine işlenemedi. Üst bardaki kırmızı oturum noktasına tıklayarak giriş yapın.`, 'warning');
+      return {
+        success: false,
+        loggedOut: true,
+        error: 'YouTube oturumu düşmüş. Üst bardaki kırmızı oturum noktasına tıklayarak yeniden giriş yapın.'
+      };
     }
 
     const CPN_ALPHABET = 'abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789-_';
@@ -160,12 +176,11 @@ export async function syncVideoWatchtimeToYouTube(id, currentTime, title = '', o
       'User-Agent': playerHeaders['User-Agent'],
       'Cookie': cookieHeader,
       'Origin': 'https://www.youtube.com',
-      'Referer': `https://www.youtube.com/watch?v=${id}`,
+      'Referer': `https://www.youtube.com/watch?v=${cleanId}`,
+      'X-Goog-AuthUser': '0',
+      'Authorization': authHeader,
       'Accept': '*/*'
     };
-    if (authHeader) {
-      pingHeaders['Authorization'] = authHeader;
-    }
 
     const cmt = currentTime.toFixed(3);
     const rt = Math.floor(currentTime).toString();
@@ -213,7 +228,7 @@ export async function syncVideoWatchtimeToYouTube(id, currentTime, title = '', o
     finalWatchUrl.searchParams.set('ns', 'yt');
     finalWatchUrl.searchParams.set('el', 'detailpage');
     finalWatchUrl.searchParams.set('cpn', cpn);
-    finalWatchUrl.searchParams.set('docid', id);
+    finalWatchUrl.searchParams.set('docid', cleanId);
     finalWatchUrl.searchParams.set('ver', '2');
     finalWatchUrl.searchParams.set('cmt', cmt);
     finalWatchUrl.searchParams.set('fmt', '251');
@@ -232,13 +247,15 @@ export async function syncVideoWatchtimeToYouTube(id, currentTime, title = '', o
     const seconds = Math.floor(currentTime % 60);
     const timeStr = `${minutes.toString().padStart(2, '0')}:${seconds.toString().padStart(2, '0')}`;
 
-    if (res.status >= 200 && res.status < 300) {
-      addTerminalLog(`[İzleme Senkronu] "${title || id}" için süre YouTube hesabınıza eşitlendi: ${timeStr}`, 'success');
-    } else {
-      addTerminalLog(`[İzleme Senkronu UYARI] "${title || id}" senkronize edilirken YouTube yanıtı: HTTP ${res.status}. Çerezler arka planda yenilenecek.`, 'warning');
-      triggerSilentCookieRefresh();
+    if (res.status < 200 || res.status >= 300) {
+      addTerminalLog(`[İzleme Senkronu UYARI] "${title || cleanId}" senkronize edilirken YouTube yanıtı: HTTP ${res.status}.`, 'warning');
+      return {
+        success: false,
+        error: `YouTube izleme geçmişi yanıt hatası: HTTP ${res.status}`
+      };
     }
-    
+
+    addTerminalLog(`[İzleme Senkronu] "${title || cleanId}" için süre YouTube hesabınıza eşitlendi: ${timeStr}`, 'success');
     return {
       success: true,
       timeStr,
@@ -2082,6 +2099,14 @@ router.delete('/history/:id', localhostOnly, async (req, res) => {
           addTerminalLog(`[Silme] "${videoTitle}" YouTube izleme geçmişinde "İzlendi" olarak işaretlendi.`, 'success');
         } else {
           addTerminalLog(`[Silme Uyarı] "${videoTitle}" YouTube geçmişine eşitlenemedi: ${ytRes?.error || 'Bilinmeyen hata'}`, 'warning');
+          if (ytRes && ytRes.loggedOut) {
+            broadcast('status_log', {
+              message: isEn
+                ? 'YouTube session expired: video could not be marked as watched on YouTube. Click the red session dot in the top bar to sign in.'
+                : 'YouTube oturumu düşmüş: video YouTube geçmişinde izlendi işaretlenemedi. Üst bardaki kırmızı oturum noktasına tıklayıp giriş yapın.',
+              type: 'warning'
+            });
+          }
         }
       } catch (err) {
         console.error(`[YouTube Watch Sync Error during Delete]`, err.message);

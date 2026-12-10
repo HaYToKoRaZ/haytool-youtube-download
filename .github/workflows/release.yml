@@ -21,7 +21,7 @@ jobs:
 
       - name: Download FFmpeg (Windows)
         run: |
-          Invoke-WebRequest -Uri "https://github.com/BtbN/FFmpeg-Builds/releases/download/latest/ffmpeg-master-latest-win64-gpl.zip" -OutFile ffmpeg.zip
+          curl.exe -fSL --retry 5 --retry-delay 3 --retry-all-errors "https://github.com/BtbN/FFmpeg-Builds/releases/download/latest/ffmpeg-master-latest-win64-gpl.zip" -o ffmpeg.zip
           Expand-Archive -Path ffmpeg.zip -DestinationPath ffmpeg_temp
           Copy-Item -Path "ffmpeg_temp\ffmpeg-master-latest-win64-gpl\bin\ffmpeg.exe" -Destination "main\ffmpeg\" -Force
           Remove-Item -Path ffmpeg.zip -Force
@@ -32,7 +32,7 @@ jobs:
 
       - name: Download yt-dlp Nightly (Windows)
         run: |
-          Invoke-WebRequest -Uri "https://github.com/yt-dlp/yt-dlp-nightly-builds/releases/latest/download/yt-dlp.exe" -OutFile "main\yt-dlp\yt-dlp.exe"
+          curl.exe -fSL --retry 5 --retry-delay 3 --retry-all-errors "https://github.com/yt-dlp/yt-dlp-nightly-builds/releases/latest/download/yt-dlp.exe" -o "main\yt-dlp\yt-dlp.exe"
 
       - name: Install Node.js dependencies
         uses: actions/setup-node@v4
@@ -76,7 +76,7 @@ jobs:
           $backendExe = Join-Path $PWD 'main\bin\Multimedia HaYTooL Backend.exe'
           Copy-Item -LiteralPath $nodeSrc -Destination $backendExe -Force
           $rceditExe = Join-Path $env:TEMP 'rcedit-x64.exe'
-          Invoke-WebRequest -Uri 'https://github.com/electron/rcedit/releases/download/v2.0.0/rcedit-x64.exe' -OutFile $rceditExe
+          curl.exe -fSL --retry 5 --retry-delay 3 --retry-all-errors 'https://github.com/electron/rcedit/releases/download/v2.0.0/rcedit-x64.exe' -o $rceditExe
           $iconPath = Join-Path $PWD 'main\icon.ico'
           & $rceditExe $backendExe `
             --set-icon $iconPath `
@@ -177,7 +177,7 @@ jobs:
           node-version: '24'
 
       - name: Install System Dependencies
-        run: sudo apt-get update && sudo apt-get install -y wget rsync libfuse2
+        run: sudo apt-get update && sudo apt-get install -y curl wget rsync libfuse2
 
       - name: Install Node.js runtime dependencies
         run: npm ci --prefix main --omit=dev
@@ -196,7 +196,7 @@ jobs:
       - name: Download Node.js (Linux Binary)
         run: |
           NODE_VERSION="$(node -p 'process.versions.node')"
-          wget "https://nodejs.org/dist/v${NODE_VERSION}/node-v${NODE_VERSION}-linux-x64.tar.xz"
+          curl -fSL --retry 5 --retry-delay 3 --retry-all-errors "https://nodejs.org/dist/v${NODE_VERSION}/node-v${NODE_VERSION}-linux-x64.tar.xz" -o "node-v${NODE_VERSION}-linux-x64.tar.xz"
           tar -xf "node-v${NODE_VERSION}-linux-x64.tar.xz"
           cp "node-v${NODE_VERSION}-linux-x64/bin/node" AppDir/usr/bin/node
           chmod +x AppDir/usr/bin/node
@@ -208,7 +208,7 @@ jobs:
 
       - name: Download FFmpeg (Linux)
         run: |
-          wget https://johnvansickle.com/ffmpeg/releases/ffmpeg-release-amd64-static.tar.xz
+          curl -fSL --retry 5 --retry-delay 3 --retry-all-errors "https://johnvansickle.com/ffmpeg/releases/ffmpeg-release-amd64-static.tar.xz" -o ffmpeg-release-amd64-static.tar.xz
           tar -xf ffmpeg-release-amd64-static.tar.xz
           find . -type f -name "ffmpeg" -exec cp {} AppDir/ffmpeg/ \;
           find . -type f -name "ffprobe" -exec cp {} AppDir/ffmpeg/ \;
@@ -216,7 +216,7 @@ jobs:
 
       - name: Download yt-dlp Nightly (Linux)
         run: |
-          wget https://github.com/yt-dlp/yt-dlp-nightly-builds/releases/latest/download/yt-dlp -O AppDir/yt-dlp/yt-dlp
+          curl -fSL --retry 5 --retry-delay 3 --retry-all-errors "https://github.com/yt-dlp/yt-dlp-nightly-builds/releases/latest/download/yt-dlp" -o AppDir/yt-dlp/yt-dlp
           chmod +x AppDir/yt-dlp/yt-dlp
 
       - name: Create AppRun Script
@@ -246,7 +246,8 @@ jobs:
 
       - name: Build AppImage
         run: |
-          wget -c https://github.com/AppImage/AppImageKit/releases/download/continuous/appimagetool-x86_64.AppImage
+          curl -fSL --retry 5 --retry-delay 3 --retry-all-errors "https://github.com/AppImage/appimagetool/releases/download/continuous/appimagetool-x86_64.AppImage" -o appimagetool-x86_64.AppImage || \
+            curl -fSL --retry 5 --retry-delay 3 --retry-all-errors "https://github.com/AppImage/AppImageKit/releases/download/continuous/appimagetool-x86_64.AppImage" -o appimagetool-x86_64.AppImage
           chmod +x appimagetool-x86_64.AppImage
           
           # AppImage'ı oluştur
