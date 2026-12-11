@@ -1,7 +1,7 @@
 // Multimedia HaYTooL Chromium Extension Popup Script
 let BACKEND_PORT = 4141;
 let BACKEND_URL = 'http://127.0.0.1:4141';
-const CURRENT_EXT_VERSION = (chrome.runtime && chrome.runtime.getManifest && chrome.runtime.getManifest().version) || '12.5.4';
+const CURRENT_EXT_VERSION = (chrome.runtime && chrome.runtime.getManifest && chrome.runtime.getManifest().version) || '12.5.5';
 
 async function loadSettings() {
   try {

@@ -1274,7 +1274,7 @@ export async function testCookies(options = {}) {
       showToast(data.message || 'YouTube oturumu başarıyla doğrulandı.', 'success');
     } else {
       showToast(data.error || 'YouTube oturumu doğrulanamadı.', 'warning');
-      if (shouldOpenLoginOnFail) {
+      if (shouldOpenLoginOnFail && !data.networkError) {
         await openYouTubeLogin();
       }
     }

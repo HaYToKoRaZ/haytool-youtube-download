@@ -522,6 +522,12 @@ namespace HaYTooLPlayer
                                 return;
                             }
 
+                            if (path == "AUTO_YOUTUBE_LOGIN")
+                            {
+                                OpenYouTubeCookieWindow(null, isBackgroundStartup: false, isAutoRecovery: true);
+                                return;
+                            }
+
                             if (path.Contains("accounts.google.com", StringComparison.OrdinalIgnoreCase))
                             {
                                 OpenYouTubeCookieWindow(path, isBackgroundStartup: false);
@@ -1320,7 +1326,7 @@ namespace HaYTooLPlayer
         // statik https://www.youtube.com/robots.txt adresine düşer; böylece YouTube arka plan RotateCookies
         // rotasyonu tetiklenmeden çerezler dondurulmuş (uzun ömürlü) biçimde cookies.txt dosyasına kaydedilir,
         // sunucu anında bilgilendirilerek rozet yeşile çevrilir ve pencere otomatik kapanır.
-        public void OpenYouTubeCookieWindow(string? targetUrl = null, bool isBackgroundStartup = false)
+        public void OpenYouTubeCookieWindow(string? targetUrl = null, bool isBackgroundStartup = false, bool isAutoRecovery = false)
         {
             string defaultLoginUrl = "https://accounts.google.com/ServiceLogin?service=youtube&continue=https%3A%2F%2Fwww.youtube.com%2Frobots.txt";
             string finalUrl = string.IsNullOrEmpty(targetUrl) ? defaultLoginUrl : targetUrl;
@@ -1338,7 +1344,7 @@ namespace HaYTooLPlayer
                 // Eğer pencere zaten açıksa
                 if (_cookieWindowInstance != null && _cookieWindowInstance.IsLoaded)
                 {
-                    if (!isBackgroundStartup)
+                    if (!isBackgroundStartup && !isAutoRecovery)
                     {
                         _cookieWindowInstance.Width = 620;
                         _cookieWindowInstance.Height = 650;
@@ -1359,7 +1365,9 @@ namespace HaYTooLPlayer
 
                 var cookieWin = new Window
                 {
-                    Title = "HaYTooL - YouTube Oturum Aç (Giriş tamamlanınca otomatik kapanır)",
+                    Title = isAutoRecovery
+                        ? "HaYTooL - Otomatik YouTube Oturum Yenileme (Tamamlanınca kapanır)"
+                        : "HaYTooL - YouTube Oturum Aç (Giriş tamamlanınca otomatik kapanır)",
                     WindowStartupLocation = isBackgroundStartup ? WindowStartupLocation.Manual : WindowStartupLocation.CenterScreen,
                     Width = isBackgroundStartup ? 1 : 620,
                     Height = isBackgroundStartup ? 1 : 650,
@@ -1368,7 +1376,7 @@ namespace HaYTooLPlayer
                     WindowStyle = isBackgroundStartup ? WindowStyle.None : WindowStyle.SingleBorderWindow,
                     ShowInTaskbar = !isBackgroundStartup,
                     Opacity = isBackgroundStartup ? 0 : 1,
-                    ShowActivated = !isBackgroundStartup,
+                    ShowActivated = !isBackgroundStartup && !isAutoRecovery,
                     Background = new System.Windows.Media.SolidColorBrush(System.Windows.Media.Color.FromRgb(24, 24, 27)),
                     Topmost = false
                 };

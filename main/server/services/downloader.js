@@ -20,6 +20,7 @@ import { isInsideFakap } from './fakapPaths.js';
 import { mergeQueue, getItemStagingDir } from './mergeQueue.js';
 import { playAppSound } from './soundService.js';
 import { validateSafeExternalUrl } from '../middleware/security.js';
+import { publishCookieHealth } from './cookieHealth.js';
 
 async function saveWebStreamPosterSidecar(videoPath, posterUrl, refererUrl) {
   try {
@@ -1887,7 +1888,10 @@ export class DownloadQueue {
 
       const isWarning = lowerTrimmed.includes('warning:') || lowerTrimmed.includes('uyari:');
 
-      if (lowerTrimmed.includes('unable to download video subtitles') || lowerTrimmed.includes('http error 429')) {
+      if (lowerTrimmed.includes('the provided youtube account cookies are no longer valid')) {
+        addTerminalLog(`[yt-dlp Uyarı] ${trimmed}`, 'warning');
+        publishCookieHealth(false, { autoOpen: true, reason: 'yt-dlp çerez uyarısı' });
+      } else if (lowerTrimmed.includes('unable to download video subtitles') || lowerTrimmed.includes('http error 429')) {
         const cleanMsg = `[yt-dlp Uyarı] Altyazı uyarısı (YouTube sunucusu 429 kısıtlaması verdi - Video indirmesi kesintisiz devam ediyor).`;
         addTerminalLog(cleanMsg, 'warning');
       } else if (isWarning) {

@@ -83,7 +83,7 @@ export async function syncVideoWatchtimeToYouTube(id, currentTime, title = '', o
     if (Object.keys(cookiesObj).length === 0 || !sapisid) {
       const warnMsg = `[İzleme Senkronu UYARI] Aktif YouTube oturum çerezi bulunamadığı için "${title || cleanId}" süresi eşitlenemedi.`;
       addTerminalLog(warnMsg, 'warning');
-      publishCookieHealth(false);
+      publishCookieHealth(false, { autoOpen: true, reason: 'izleme senkronu' });
       return { success: false, loggedOut: true, error: 'YouTube oturum çerezi bulunamadı.' };
     }
 
@@ -157,12 +157,12 @@ export async function syncVideoWatchtimeToYouTube(id, currentTime, title = '', o
     }
 
     if (isLoggedOutOnYouTube) {
-      publishCookieHealth(false);
-      addTerminalLog(`[İzleme Senkronu UYARI] YouTube oturumu düşmüş (logged_out); "${title || cleanId}" YouTube geçmişine işlenemedi. Üst bardaki kırmızı oturum noktasına tıklayarak giriş yapın.`, 'warning');
+      publishCookieHealth(false, { autoOpen: true, reason: 'izleme geçmişi eşitleme' });
+      addTerminalLog(`[İzleme Senkronu UYARI] YouTube oturumu düşmüş (logged_out); "${title || cleanId}" YouTube geçmişine işlenemedi. Oturum yenileme penceresi otomatik kontrol ediliyor...`, 'warning');
       return {
         success: false,
         loggedOut: true,
-        error: 'YouTube oturumu düşmüş. Üst bardaki kırmızı oturum noktasına tıklayarak yeniden giriş yapın.'
+        error: 'YouTube oturumu düşmüş. Oturum yenileme penceresi otomatik açıldı.'
       };
     }
 

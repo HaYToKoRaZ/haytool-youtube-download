@@ -204,12 +204,19 @@ router.get('/youtube-auth-status', localhostOnly, async (req, res) => {
   let verified = null;
   const forceVerify = req.query && req.query.verify === '1';
   try {
-    const { getLastCookieHealth, isYouTubeSessionHealthy, publishCookieHealth } = await import('../services/cookieHealth.js');
+    const { getLastCookieHealth, checkYouTubeSessionHealth, publishCookieHealth } = await import('../services/cookieHealth.js');
     let last = getLastCookieHealth();
 
     if (hasValidCookies && (forceVerify || !last || newestCookieMtimeMs > last.checkedAt)) {
-      const liveHealthy = await isYouTubeSessionHealthy();
-      publishCookieHealth(liveHealthy);
+      const state = await checkYouTubeSessionHealth();
+      if (state === 'healthy') {
+        publishCookieHealth(true);
+      } else if (state === 'logged_out' || state === 'no_cookies') {
+        publishCookieHealth(false, { autoOpen: !forceVerify, reason: 'oturum doğrulaması' });
+      }
+      last = getLastCookieHealth();
+    } else if (!hasValidCookies && expired) {
+      publishCookieHealth(false, { autoOpen: !forceVerify, reason: 'çerez süresi doldu' });
       last = getLastCookieHealth();
     } else if (!hasValidCookies && forceVerify) {
       publishCookieHealth(false);
@@ -1314,7 +1321,7 @@ export async function testCookiesValidity() {
     if (info.expired) hasExpiredFile = true;
   }
 
-  const { isYouTubeSessionHealthy, publishCookieHealth } = await import('../services/cookieHealth.js');
+  const { checkYouTubeSessionHealth, publishCookieHealth } = await import('../services/cookieHealth.js');
 
   if (!hasValidFile) {
     publishCookieHealth(false);
@@ -1328,7 +1335,17 @@ export async function testCookiesValidity() {
   }
 
   console.log('[Çerez Testi] Gerçek YouTube oturum sağlığı doğrulanıyor (/feed/history)...');
-  const healthy = await isYouTubeSessionHealthy();
+  const state = await checkYouTubeSessionHealth();
+
+  if (state === 'network_error') {
+    return {
+      success: false,
+      networkError: true,
+      error: 'İnternet veya YouTube bağlantı hatası nedeniyle oturum şu an doğrulanamadı.'
+    };
+  }
+
+  const healthy = state === 'healthy';
   publishCookieHealth(healthy);
 
   if (healthy) {

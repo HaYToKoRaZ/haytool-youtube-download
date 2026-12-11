@@ -3,6 +3,10 @@
 This file contains version-based details of improvements, bug fixes, and optimizations made in the HaYTool Youtube Download application.
 Bu dosyada, HaYTool Youtube Download uygulamasında yapılan geliştirmeler, hata düzeltmeleri ve optimizasyonlar sürüm bazlı olarak listelenmektedir.
 
+## [12.5.5] - 2026-12-10
+- **feat(auth/auto-recovery-window):** **YouTube oturumu kırmızıya düştüğünde oturum yenileme penceresi artık otomatik açılır.** Periyodik sağlık denetimi, `yt-dlp` çerez geçersiz uyarısı, izleme geçmişi senkronu veya oturum kontrolü çerezin düştüğünü tespit ettiğinde `AUTO_YOUTUBE_LOGIN` üzerinden izole `HaYTooLPlayer_Auth` penceresi odak çalmadan (`ShowActivated = false`) otomatik açılır, Google oturumu üzerinden çerezleri tazeleyip rozeti yeşile çevirir ve kendiliğinden kapanır (10 dk döngü korumalı, kasıtlı çıkışta tetiklenmez).
+- **fix(auth/network-resilience):** **Geçici internet / DNS kesintilerinde sahte kırmızı çerez hatası engellendi.** `checkYouTubeSessionHealth()` ağ hatalarını (`network_error`) gerçek oturum düşmesinden (`logged_out`) ayırarak çevrimdışı anlarda gereksiz kırmızı rozet veya pencere açılmasını önler.
+
 ## [12.5.4] - 2026-12-10
 - **fix(auth/unified-session):** **YouTube çerez rozeti, Ayarlar ve Tepsi sağ tık oturum penceresi tek izole sistemde (`HaYTooLPlayer_Auth`) birleştirildi.** Üst bardaki `#badge-cookie` kırmızıysa (veya tıklama testinde oturum düşmüş çıkarsa) ve Ayarlar > "YouTube'da Oturum Aç" tıklandığında `PlayerBridge.openYouTubeLoginWindow()` üzerinden tepsi sağ tık penceresinin birebir aynısı açılır (`https://www.youtube.com/robots.txt` inişiyle çerez yıpranması önlenir).
 - **fix(auth/real-cookie-check):** **Sahte yeşil çerez doğrulaması kaldırıldı.** `GET /api/test-cookies` uç noktasındaki anonim `ytsearch1:` testi yerine doğrudan `https://www.youtube.com/feed/history` gerçek oturum kontrolü (`isYouTubeSessionHealthy`) bağlandı; işlevsiz 30 dakikalık `--silent-cookie-refresh` döngüsü kaldırıldı.
