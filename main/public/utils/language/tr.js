@@ -1333,5 +1333,8 @@ export const tr = {
   sb_cat_intro: "İntro",
   sb_cat_outro: "Outro",
   sb_cat_preview: "Önizleme",
-  sb_cat_music_offtopic: "Müzik Dışı"
+  sb_cat_music_offtopic: "Müzik Dışı",
+  dl_quality_all: "Tüm Kaliteler",
+  dl_quality_filter_title: "Çözünürlüğe Göre Filtrele",
+  dl_quality_unknown: "Belirsiz"
 };

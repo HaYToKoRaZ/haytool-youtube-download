@@ -5,6 +5,7 @@
 // böylece silinen bir kayıt beslemede tekrar görünüp "yeni video" sanılamaz.
 import { readDb, updateDb } from '../database.js';
 import { addTerminalLog } from './sse.js';
+import { mergeQueue } from './mergeQueue.js';
 
 const PRUNE_INTERVAL_MS = 6 * 60 * 60 * 1000; // 6 saat
 const START_DELAY_MS = 45 * 1000;
@@ -116,6 +117,9 @@ export async function pruneHistoryNow() {
   if (summary.removed > 0 || summary.slimmed > 0) {
     addTerminalLog(`[Bakım] Geçmiş budandı: ${summary.removed} eski "görüldü" kaydı silindi, ${summary.slimmed} kayıt sadeleştirildi (${summary.before} → ${summary.after}).`, 'info');
   }
+  try {
+    await mergeQueue.sweepOrphanedPendingMergeDirs();
+  } catch (_) {}
   return summary;
 }
 

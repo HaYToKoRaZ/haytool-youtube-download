@@ -12,6 +12,8 @@ let _ctx = {
   setDownloadedOnlyResume: (v) => { window.downloadedOnlyPartiallyWatched = !!v; },
   getDownloadedOnlyRemoteChanged: () => !!window.downloadedOnlyRemoteChanged,
   setDownloadedOnlyRemoteChanged: (v) => { window.downloadedOnlyRemoteChanged = !!v; },
+  getDownloadedFilterQuality: () => window.downloadedFilterQuality || 'all',
+  setDownloadedFilterQuality: (v) => { window.downloadedFilterQuality = v || 'all'; },
   setDownloadedFilterChannel: (v) => { window.downloadedFilterChannel = v; }
 };
 
@@ -216,6 +218,7 @@ export function saveDownloadedFilterState() {
 
     const state = {
       channel: chosenChannel,
+      quality: _ctx.getDownloadedFilterQuality() || 'all',
       sortVal: _ctx.getDownloadedSortVal(),
       showShorts: showShortsCb ? showShortsCb.checked : false,
       viewMode: _ctx.getDownloadedViewMode(),
@@ -230,6 +233,7 @@ export function saveDownloadedFilterState() {
     if (localDb && localDb.settings) {
       const iniPatch = {
         downloadedFilterChannel: state.channel,
+        downloadedFilterQuality: state.quality,
         downloadedSortMode: state.sortVal,
         downloadedShowShorts: state.showShorts,
         downloadedViewMode: state.viewMode,
@@ -277,10 +281,20 @@ export function restoreDownloadedFilterState() {
     const hasValidIniChannel = ini.downloadedFilterChannel && typeof ini.downloadedFilterChannel === 'string' && ini.downloadedFilterChannel.trim() !== '' && ini.downloadedFilterChannel !== 'all';
     const iniHasDl = {
       channel: hasValidIniChannel,
+      quality: typeof ini.downloadedFilterQuality === 'string' && ini.downloadedFilterQuality.trim() !== '',
       onlyResume: ini.downloadedOnlyResume !== undefined,
       showShorts: ini.downloadedShowShorts !== undefined,
       searchQuery: ini.downloadedSearchQuery !== undefined
     };
+
+    if (iniHasDl.quality) {
+      const qVal = ini.downloadedFilterQuality.trim() || 'all';
+      window.downloadedFilterQuality = qVal;
+      _ctx.setDownloadedFilterQuality(qVal);
+    } else {
+      window.downloadedFilterQuality = 'all';
+      _ctx.setDownloadedFilterQuality('all');
+    }
 
     if (iniHasDl.channel) {
       window.downloadedFilterChannel = ini.downloadedFilterChannel;
@@ -371,6 +385,12 @@ export function restoreDownloadedFilterState() {
       if (remoteBtn) {
         remoteBtn.classList.toggle('active', onlyRemoteChanged);
       }
+    }
+
+    if (state.quality && typeof state.quality === 'string' && !iniHasDl.quality) {
+      const qVal = state.quality.trim() || 'all';
+      window.downloadedFilterQuality = qVal;
+      _ctx.setDownloadedFilterQuality(qVal);
     }
 
     if (state.searchQuery && !iniHasDl.searchQuery) {

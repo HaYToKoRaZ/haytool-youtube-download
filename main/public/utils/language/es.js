@@ -1332,5 +1332,8 @@ export const es = {
   sb_cat_intro: "Intro",
   sb_cat_outro: "Outro",
   sb_cat_preview: "Avance",
-  sb_cat_music_offtopic: "Sin música"
+  sb_cat_music_offtopic: "Sin música",
+  dl_quality_all: "Todas las calidades",
+  dl_quality_filter_title: "Filtrar por resolución",
+  dl_quality_unknown: "Desconocido"
 };

@@ -17,7 +17,7 @@ import { ytdlpPath, testFfmpegSync, getFfmpegPath, detectHwaccel, getLocalTempDi
 import { getWorkingProxy, rotateProxy } from './proxyManager.js';
 import { getTempSpaceInfo, isTempExtractionError, buildDiskFullMessage, DISK_FULL_ERROR_CODE } from './diskGuard.js';
 import { isInsideFakap } from './fakapPaths.js';
-import { mergeQueue, getItemStagingDir } from './mergeQueue.js';
+import { mergeQueue, getItemStagingDir, cleanupStagingDirForVideo, cleanupEmptyPendingRoot, removeStagingDirReliably } from './mergeQueue.js';
 import { playAppSound } from './soundService.js';
 import { validateSafeExternalUrl } from '../middleware/security.js';
 import { publishCookieHealth } from './cookieHealth.js';
@@ -268,6 +268,17 @@ export function cleanupResidualFiles(videoId, channelName, downloadPath, skipCha
               console.log(`[Disk Temizliği] Bozuk artık dosya silindi: ${file}`);
             } catch (_) {}
           }
+        }
+      } catch (_) {}
+    }
+
+    // Oyun Modu (.pending_merge/<videoId>) içinde kalmış bozuk/başarısız artık klasörü de temizle
+    for (const candidateId of [videoId, rawId]) {
+      try {
+        const stDir = getItemStagingDir(downloadPath, candidateId);
+        if (stDir && fs.existsSync(stDir)) {
+          fs.rmSync(stDir, { recursive: true, force: true, maxRetries: 3, retryDelay: 150 });
+          cleanupEmptyPendingRoot(stDir);
         }
       } catch (_) {}
     }
@@ -1277,21 +1288,40 @@ export class DownloadQueue {
     const hasWorkingFfmpegEarly = testFfmpegSync();
     const isLiveStreamNow = (video.duration === 'live' || video.status === 'live');
     const isYouTubeUrl = (vUrl.includes('youtube.com') || vUrl.includes('youtu.be')) && (!video.platform || video.platform === 'youtube');
-    const isDeferMerge = Boolean(settings.deferMerge) && isYouTubeUrl && hasWorkingFfmpegEarly && (settings.mergeType || 'single') !== 'separate' && !isLiveStreamNow && !isMp3;
+    const candidateStagingDir = isYouTubeUrl ? getItemStagingDir(targetBaseDir, video.id) : '';
+    let hasResumableStagedPartials = false;
+    if (video._preservePartFiles && candidateStagingDir && fs.existsSync(candidateStagingDir)) {
+      try {
+        const existingEntries = fs.readdirSync(candidateStagingDir);
+        hasResumableStagedPartials = existingEntries.some(f =>
+          f.endsWith('.part') || f.endsWith('.ytdl') || /\.(mp4|webm|m4a|mkv|opus)$/i.test(f)
+        );
+      } catch (_) {}
+    }
+
+    // Oyun Modu açıkken VEYA video daha önce Oyun Modu'nda .pending_merge içine kısmen indirilmişse (_preservePartFiles)
+    // mevcut parçaları çöpe atıp sıfırdan indirmek yerine aynı klasörden kaldığı yerden devam et!
+    const isDeferMerge = (Boolean(settings.deferMerge) || hasResumableStagedPartials) &&
+      isYouTubeUrl && hasWorkingFfmpegEarly && (settings.mergeType || 'single') !== 'separate' && !isLiveStreamNow && !isMp3;
 
     if (Boolean(settings.deferMerge) && !isYouTubeUrl) {
       addTerminalLog(`[Oyun Modu] YouTube dışı kaynak (${video.platform || 'Harici'}) algılandı — Oyun Modu ertelemesi atlanarak doğrudan indiriliyor: "${video.title}"`, 'info');
     }
 
-    const deferStagingDir = isDeferMerge ? getItemStagingDir(targetBaseDir, video.id) : '';
+    const deferStagingDir = isDeferMerge ? candidateStagingDir : '';
     if (isDeferMerge) {
       try {
         if (!video._preservePartFiles && fs.existsSync(deferStagingDir)) {
-          fs.rmSync(deferStagingDir, { recursive: true, force: true });
+          fs.rmSync(deferStagingDir, { recursive: true, force: true, maxRetries: 3, retryDelay: 150 });
         }
         fs.mkdirSync(deferStagingDir, { recursive: true });
       } catch (e) {}
       args.push('--fixup', 'never');
+    } else if (!video._preservePartFiles && candidateStagingDir && fs.existsSync(candidateStagingDir)) {
+      try {
+        fs.rmSync(candidateStagingDir, { recursive: true, force: true, maxRetries: 3, retryDelay: 150 });
+        cleanupEmptyPendingRoot(candidateStagingDir);
+      } catch (_) {}
     }
 
     if (isDeferMerge) {
@@ -2034,13 +2064,7 @@ export class DownloadQueue {
                 fs.renameSync(path.join(deferStagingDir, cf), destCf);
               } catch (_) {}
             }
-            try {
-              fs.rmSync(deferStagingDir, { recursive: true, force: true });
-              const pRoot = path.dirname(deferStagingDir);
-              if (path.basename(pRoot) === '.pending_merge' && fs.existsSync(pRoot) && fs.readdirSync(pRoot).length === 0) {
-                fs.rmdirSync(pRoot);
-              }
-            } catch (_) {}
+            removeStagingDirReliably(deferStagingDir);
 
             const stats = fs.statSync(finalDirectPath);
             const sizeStr = stats.size >= 1024 * 1024 * 1024
@@ -2371,6 +2395,12 @@ export class DownloadQueue {
         }
 
         if (isLiveProcessingError) {
+          if (isDeferMerge && deferStagingDir && fs.existsSync(deferStagingDir)) {
+            try {
+              fs.rmSync(deferStagingDir, { recursive: true, force: true, maxRetries: 3, retryDelay: 150 });
+              cleanupEmptyPendingRoot(deferStagingDir);
+            } catch (_) {}
+          }
           updateHistoryItem(video.id, {
             status: 'waiting_live_processing',
             progress: 0,

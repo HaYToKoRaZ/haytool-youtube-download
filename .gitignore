@@ -83,6 +83,10 @@ main/node_modules/
 *.ytdl
 *.f*.mp4
 *.f*.m4a
+main/*.mp4
+main/*.mkv
+main/*.webm
+main/*.mp3
 test_backup.zip
 
 # Tanıtım web sitesi (ayrı Git dalı / worktree olarak yönetilir)

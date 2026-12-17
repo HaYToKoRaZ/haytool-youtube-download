@@ -244,6 +244,11 @@ import {
   saveDownloadedFilterState,
   restoreDownloadedFilterState
 } from './modules/filterState.js';
+import {
+  registerQualityFilterContext,
+  applyDownloadedQualityFilter,
+  renderDownloadedQualityDropdown
+} from './modules/qualityFilter.js';
 window.saveHistoryFilterState = saveHistoryFilterState;
 window.restoreHistoryFilterState = restoreHistoryFilterState;
 window.saveDownloadedFilterState = saveDownloadedFilterState;
@@ -260,7 +265,19 @@ registerFilterStateContext({
   setDownloadedOnlyResume: (v) => { downloadedOnlyPartiallyWatched = !!v; },
   getDownloadedOnlyRemoteChanged: () => downloadedOnlyRemoteChanged,
   setDownloadedOnlyRemoteChanged: (v) => { downloadedOnlyRemoteChanged = !!v; },
+  getDownloadedFilterQuality: () => downloadedFilterQuality,
+  setDownloadedFilterQuality: (v) => { downloadedFilterQuality = v || 'all'; window.downloadedFilterQuality = downloadedFilterQuality; },
   setDownloadedFilterChannel: (v) => { downloadedFilterChannel = v; }
+});
+registerQualityFilterContext({
+  getSelectedQuality: () => downloadedFilterQuality,
+  setSelectedQuality: (v) => { downloadedFilterQuality = v || 'all'; window.downloadedFilterQuality = downloadedFilterQuality; },
+  saveState: () => saveDownloadedFilterState(),
+  refreshUI: () => updateUI(localDb),
+  getTranslations: () => {
+    const lang = localDb?.settings?.lang || currentLang || 'tr';
+    return (typeof translations !== 'undefined' && (translations[lang] || translations.tr)) || {};
+  }
 });
 
 window.handleInlineTranslateSubClick = async function() {
@@ -698,6 +715,8 @@ let downloadedOnlyPartiallyWatched = false;
 window.downloadedOnlyPartiallyWatched = downloadedOnlyPartiallyWatched;
 let downloadedOnlyRemoteChanged = false;
 window.downloadedOnlyRemoteChanged = downloadedOnlyRemoteChanged;
+let downloadedFilterQuality = 'all';
+window.downloadedFilterQuality = downloadedFilterQuality;
 
 // İndirilen Videolar Tab Elemanları
 const downloadedGrid = document.getElementById('downloaded-grid');
@@ -2330,6 +2349,10 @@ function updateUI(db) {
       });
     }
 
+    // Video Kalite / Çözünürlük açılır menüsünü mevcut indirilen çözünürlüklere göre güncelle ve aktif kalite filtresini uygula
+    renderDownloadedQualityDropdown(filteredDownloaded);
+    filteredDownloaded = applyDownloadedQualityFilter(filteredDownloaded, downloadedFilterQuality);
+
     // Yarım Kalanlar (İzlemeyi yarıda bıraktığım videolar) hesaplama ve filtreleme
     let resumeMap = {};
     try {
@@ -2789,6 +2812,8 @@ window.resetDownloadedChannelFilter = function(event) {
   }
   downloadedFilterChannel = 'all';
   window.downloadedFilterChannel = 'all';
+  downloadedFilterQuality = 'all';
+  window.downloadedFilterQuality = 'all';
   window.downloadedFilterState = { mode: 'include', categories: [], channels: [], platform: 'all' };
   if (typeof saveDownloadedFilterState === 'function') saveDownloadedFilterState();
   if (typeof populateChannelFilters === 'function') populateChannelFilters(localDb);
@@ -5177,12 +5202,13 @@ function renderDownloadedPlaylist(currentVideoId) {
       return title.includes(dlPlSearch) || chName.includes(dlPlSearch);
     });
   }
+  filteredDownloaded = applyDownloadedQualityFilter(filteredDownloaded, downloadedFilterQuality);
   
   const sortVal = downloadedSortVal || 'date-desc';
   sortDownloadedItems(filteredDownloaded, sortVal, localDb);
 
   const langKey = localDb?.settings?.lang || currentLang || 'tr';
-  const listSig = `${langKey}|${sortVal}|${showShorts}|${downloadedFilterChannel}|${dlPlSearch}|` +
+  const listSig = `${langKey}|${sortVal}|${showShorts}|${downloadedFilterChannel}|${downloadedFilterQuality}|${dlPlSearch}|` +
     filteredDownloaded.map(it => `${it.id}:${it.title || ''}:${it.fileSize || ''}:${it.actualQuality || ''}`).join('~');
 
   // Arka plan db_update geldiğinde yan liste içeriği değişmediyse 200+ kartı ve SVG ikonlarını baştan yaratma!
@@ -6878,6 +6904,7 @@ function playNextVideoInPlaylist() {
         return title.includes(dlNextSearch) || chName.includes(dlNextSearch);
       });
     }
+    filteredDownloaded = applyDownloadedQualityFilter(filteredDownloaded, downloadedFilterQuality);
     const sortVal = downloadedSortVal || window.downloadedSortVal || 'date-desc';
     sortDownloadedItems(filteredDownloaded, sortVal, localDb);
 

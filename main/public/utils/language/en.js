@@ -1333,5 +1333,8 @@ export const en = {
   sb_cat_intro: "Intro",
   sb_cat_outro: "Outro",
   sb_cat_preview: "Preview",
-  sb_cat_music_offtopic: "Non-Music"
+  sb_cat_music_offtopic: "Non-Music",
+  dl_quality_all: "All Qualities",
+  dl_quality_filter_title: "Filter by Resolution",
+  dl_quality_unknown: "Unknown"
 };

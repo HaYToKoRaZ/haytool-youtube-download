@@ -1332,5 +1332,8 @@ export const ru = {
   sb_cat_intro: "Интро",
   sb_cat_outro: "Аутро",
   sb_cat_preview: "Превью",
-  sb_cat_music_offtopic: "Не музыка"
+  sb_cat_music_offtopic: "Не музыка",
+  dl_quality_all: "Все качества",
+  dl_quality_filter_title: "Фильтр по разрешению",
+  dl_quality_unknown: "Неизвестно"
 };

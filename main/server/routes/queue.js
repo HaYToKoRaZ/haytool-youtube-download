@@ -8,7 +8,7 @@ import {
 } from '../database.js';
 import { localhostOnly } from '../middleware/security.js';
 import { downloadQueue, resolveItemDownloadUrl } from '../services/downloader.js';
-import { mergeQueue } from '../services/mergeQueue.js';
+import { mergeQueue, cleanupStagingDirForVideo } from '../services/mergeQueue.js';
 import { testFfmpegSync } from '../services/paths.js';
 import { broadcast, addTerminalLog, addClient, removeClient } from '../services/sse.js';
 import { getPendingAutoDeleteVideos } from '../services/autoDeleteService.js';
@@ -261,6 +261,7 @@ router.post('/cancel-all-queued', localhostOnly, (req, res) => {
       if (qIndex !== -1) {
         downloadQueue.queue.splice(qIndex, 1);
       }
+      cleanupStagingDirForVideo(item.id, db.settings);
       cancelledCount++;
     }
   });
@@ -314,24 +315,20 @@ router.post('/cancel-download', localhostOnly, (req, res) => {
 
     if (pid) {
       if (process.platform === 'win32') {
-        exec(`taskkill /F /T /PID ${pid}`, (err) => {
-          try {
-            proc.kill('SIGKILL');
-          } catch (e) {
-            // Kasıtlı sessiz: Süreç sonlandırılmış olabilir
-          }
+        exec(`taskkill /F /T /PID ${pid}`, () => {
+          try { proc.kill('SIGKILL'); } catch (e) {}
+          setTimeout(() => cleanupStagingDirForVideo(videoId), 350);
         });
       } else {
         try {
           process.kill(-pid, 'SIGKILL');
         } catch (e) {
-          try {
-            proc.kill('SIGKILL');
-          } catch (err2) {
-            // Kasıtlı sessiz: Süreç öldürme hatası
-          }
+          try { proc.kill('SIGKILL'); } catch (err2) {}
         }
+        setTimeout(() => cleanupStagingDirForVideo(videoId), 350);
       }
+    } else {
+      cleanupStagingDirForVideo(videoId);
     }
 
     broadcast('status_log', { message: 'Aktif işlem iptal edildi.', type: 'info' });
@@ -345,6 +342,7 @@ router.post('/cancel-download', localhostOnly, (req, res) => {
   if (queueIndex !== -1) {
     console.log(`Sıradaki indirme kuyruktan kaldırılıyor: ${videoId}`);
     downloadQueue.queue.splice(queueIndex, 1);
+    cleanupStagingDirForVideo(videoId);
 
     updateHistoryItem(videoId, {
       status: 'ignored',
@@ -361,6 +359,7 @@ router.post('/cancel-download', localhostOnly, (req, res) => {
   const db = readDb();
   const historyItem = db.history.find(h => h.id === videoId);
   if (historyItem && (historyItem.status === 'waiting' || historyItem.status === 'downloading' || historyItem.status === 'merging')) {
+    cleanupStagingDirForVideo(videoId, db.settings);
     updateHistoryItem(videoId, {
       status: 'ignored',
       progress: 0,
@@ -401,6 +400,7 @@ router.post('/cancel-all-downloads', localhostOnly, (req, res) => {
   downloadQueue.queue = [];
   videosInQueue.forEach(vid => {
     updateHistoryItem(vid, { status: 'ignored', progress: 0, speed: '', eta: '', error: 'Kullanıcı tarafından iptal edildi (Tümü).' });
+    cleanupStagingDirForVideo(vid);
   });
 
   for (const [vid, procInfo] of downloadQueue.activeProcesses.entries()) {
@@ -410,10 +410,16 @@ router.post('/cancel-all-downloads', localhostOnly, (req, res) => {
     
     if (pid) {
       if (process.platform === 'win32') {
-        exec(`taskkill /F /T /PID ${pid}`, () => { try { proc.kill('SIGKILL'); } catch(e){ /* Kasıtlı sessiz */ } });
+        exec(`taskkill /F /T /PID ${pid}`, () => {
+          try { proc.kill('SIGKILL'); } catch(e){}
+          setTimeout(() => cleanupStagingDirForVideo(vid), 350);
+        });
       } else {
-        try { process.kill(-pid, 'SIGKILL'); } catch(e) { try { proc.kill('SIGKILL'); } catch(e){ /* Kasıtlı sessiz */ } }
+        try { process.kill(-pid, 'SIGKILL'); } catch(e) { try { proc.kill('SIGKILL'); } catch(e){} }
+        setTimeout(() => cleanupStagingDirForVideo(vid), 350);
       }
+    } else {
+      cleanupStagingDirForVideo(vid);
     }
   }
   downloadQueue.activeProcesses.clear();

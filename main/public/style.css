@@ -13724,6 +13724,160 @@ body.light-theme .video-quality-badge.quality-360p {
 }
 
 /* ==========================================================================
+   İndirilenler Araç Çubuğu Video Kalite / Çözünürlük Açılır Filtresi
+   ========================================================================== */
+.downloaded-quality-dropdown .custom-dropdown-trigger {
+  width: auto !important;
+  min-width: 118px;
+  max-width: 165px;
+  height: 32px !important;
+  padding: 0 10px !important;
+  border-radius: 8px !important;
+  font-size: 0.8rem !important;
+}
+
+.downloaded-quality-dropdown .custom-dropdown-trigger.quality-filter-active {
+  border-color: var(--accent-color, #38bdf8) !important;
+  box-shadow: 0 0 10px rgba(56, 189, 248, 0.22);
+}
+
+.downloaded-quality-menu {
+  min-width: 195px !important;
+  max-width: 240px !important;
+  padding: 6px !important;
+}
+
+.downloaded-quality-menu .custom-dropdown-item {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 7px 10px;
+  border-radius: 7px;
+}
+
+.quality-dropdown-pill {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  padding: 1px 7px;
+  border-radius: 5px;
+  font-size: 0.72rem;
+  font-weight: 700;
+  letter-spacing: 0.3px;
+  background: rgba(15, 23, 42, 0.75);
+  border: 1px solid rgba(148, 163, 184, 0.38);
+  color: #cbd5e1;
+}
+
+.quality-dropdown-pill.quality-8k,
+.quality-dropdown-pill.quality-4k {
+  background: linear-gradient(135deg, rgba(245, 158, 11, 0.22), rgba(168, 85, 247, 0.3));
+  border-color: rgba(245, 158, 11, 0.6);
+  color: #fbbf24;
+}
+
+.quality-dropdown-pill.quality-2k {
+  background: rgba(168, 85, 247, 0.2);
+  border-color: rgba(168, 85, 247, 0.55);
+  color: #c084fc;
+}
+
+.quality-dropdown-pill.quality-1080ppre {
+  background: linear-gradient(135deg, rgba(225, 29, 72, 0.28), rgba(168, 85, 247, 0.35));
+  border-color: rgba(244, 63, 94, 0.75);
+  color: #fecdd3;
+}
+
+.quality-dropdown-pill.quality-1080p {
+  background: rgba(56, 189, 248, 0.14);
+  border-color: rgba(56, 189, 248, 0.5);
+  color: #38bdf8;
+}
+
+.quality-dropdown-pill.quality-720p {
+  background: rgba(74, 222, 128, 0.14);
+  border-color: rgba(74, 222, 128, 0.45);
+  color: #4ade80;
+}
+
+.quality-dropdown-pill.quality-mp3 {
+  background: rgba(16, 185, 129, 0.22);
+  border-color: rgba(16, 185, 129, 0.6);
+  color: #34d399;
+}
+
+.quality-dropdown-count,
+.quality-option-count {
+  font-size: 0.73rem;
+  font-weight: 600;
+  color: var(--text-muted);
+}
+
+.quality-filter-clear-btn {
+  pointer-events: auto !important;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 16px;
+  height: 16px;
+  margin-left: 2px;
+  border-radius: 50%;
+  font-size: 0.68rem;
+  line-height: 1;
+  color: var(--text-muted);
+  background: rgba(255, 255, 255, 0.08);
+  cursor: pointer;
+  transition: background 0.15s ease, color 0.15s ease;
+}
+
+.quality-filter-clear-btn:hover {
+  background: rgba(239, 68, 68, 0.25);
+  color: #f87171;
+}
+
+body.light-theme .quality-dropdown-pill {
+  background: rgba(241, 245, 249, 0.95);
+  color: #334155;
+  border-color: rgba(100, 116, 139, 0.35);
+}
+body.light-theme .quality-dropdown-pill.quality-8k,
+body.light-theme .quality-dropdown-pill.quality-4k {
+  background: rgba(254, 243, 199, 0.95);
+  color: #b45309;
+  border-color: rgba(217, 119, 6, 0.5);
+}
+body.light-theme .quality-dropdown-pill.quality-2k {
+  background: rgba(243, 232, 255, 0.95);
+  color: #7e22ce;
+  border-color: rgba(147, 51, 234, 0.45);
+}
+body.light-theme .quality-dropdown-pill.quality-1080ppre {
+  background: rgba(255, 228, 230, 0.95);
+  color: #be123c;
+  border-color: rgba(225, 29, 72, 0.55);
+}
+body.light-theme .quality-dropdown-pill.quality-1080p {
+  background: rgba(224, 242, 254, 0.95);
+  color: #0369a1;
+  border-color: rgba(2, 132, 199, 0.45);
+}
+body.light-theme .quality-dropdown-pill.quality-720p {
+  background: rgba(220, 252, 231, 0.95);
+  color: #15803d;
+  border-color: rgba(22, 163, 74, 0.45);
+}
+body.light-theme .quality-dropdown-pill.quality-mp3 {
+  background: rgba(209, 250, 229, 0.95);
+  color: #047857;
+  border-color: rgba(16, 185, 129, 0.5);
+}
+body.light-theme .quality-filter-clear-btn {
+  background: rgba(15, 23, 42, 0.08);
+  color: #475569;
+}
+
+/* ==========================================================================
    Liste Dışı (Unlisted) Video Rozeti & Etiketi (Çift Tema Uyumlu)
    ========================================================================== */
 .video-unlisted-badge {

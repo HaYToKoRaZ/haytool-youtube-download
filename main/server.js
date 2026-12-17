@@ -1448,15 +1448,22 @@ if (process.argv.length <= 2) {
               customFormat: item.customFormat,
               audioBitrate: item.audioBitrate,
               duration: item.duration || '',
-              thumbnail: item.thumbnail || ''
+              thumbnail: item.thumbnail || '',
+              _preservePartFiles: true
             });
             queuedCount++;
           }
         }
       });
       if (queuedCount > 0) {
-        addTerminalLog(`[Sistem] Sunucu başlangıcında ${queuedCount} adet yarım kalan/bekleyen indirme kuyruğa yeniden eklendi.`, 'info');
+        addTerminalLog(`[Sistem] Sunucu başlangıcında ${queuedCount} adet yarım kalan/bekleyen indirme kısmi dosyaları korunarak kuyruğa yeniden eklendi.`, 'info');
       }
+
+      // Kuyruk kurtarma tamamlandıktan sonra .pending_merge içindeki yalnızca sahipsiz (yetim) klasörleri süpür
+      // (waiting, downloading, pending_merge ve merging_deferred durumundakiler %100 korunur)
+      setTimeout(() => {
+        mergeQueue.sweepOrphanedPendingMergeDirs().catch(() => {});
+      }, 4000);
     }, 4000);
 
     // GitHub güncellemelerini kontrol et

@@ -614,6 +614,22 @@
               <!-- 11) Kullanıcı Sıralama -->
               <button type="button" class="sort-btn toolbar-unified-btn" data-sort="user" id="sort-btn-user" title="Kullanıcı Tanımlı Sıralama">Kullanıcı</button>
 
+              <div class="downloaded-toolbar-divider"></div>
+
+              <!-- 11b) Video Kalite / Çözünürlük Filtresi (Metadata grubu ile Arama kutusu arasında) -->
+              <div class="custom-channel-dropdown downloaded-quality-dropdown" id="downloaded-quality-custom-dropdown">
+                <button type="button" class="custom-dropdown-trigger toolbar-unified-btn" id="downloaded-quality-trigger" onclick="toggleCustomChannelPicker('downloaded-quality', event)" title="Çözünürlüğe Göre Filtrele">
+                  <span class="custom-dropdown-selected-content" id="downloaded-quality-trigger-content">
+                    <i data-lucide="sliders-horizontal" style="width:14px;height:14px;color:var(--accent-color);flex-shrink:0;"></i>
+                    <span>Tüm Kaliteler</span>
+                  </span>
+                  <i data-lucide="chevron-down" style="width:13px;height:13px;color:var(--text-muted);margin-left:4px;flex-shrink:0;"></i>
+                </button>
+                <div class="custom-dropdown-menu downloaded-quality-menu" id="downloaded-quality-options-panel">
+                  <!-- JS (renderDownloadedQualityDropdown) ile yalnızca indirilmiş çözünürlükler yüklenir -->
+                </div>
+              </div>
+
               <!-- Gizli legacy sort butonları (JS uyumluluğu için) -->
               <button type="button" class="sort-btn" data-sort="date-desc" id="sort-btn-date-desc" style="display:none;">Tarih ▼</button>
               <button type="button" class="sort-btn" data-sort="date-asc" id="sort-btn-date-asc" style="display:none;">Tarih ▲</button>

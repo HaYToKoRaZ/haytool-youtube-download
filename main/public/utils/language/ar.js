@@ -1332,5 +1332,8 @@ export const ar = {
   sb_cat_intro: "مقدمة",
   sb_cat_outro: "خاتمة",
   sb_cat_preview: "معاينة",
-  sb_cat_music_offtopic: "خارج الموسيقى"
+  sb_cat_music_offtopic: "خارج الموسيقى",
+  dl_quality_all: "كل الجودات",
+  dl_quality_filter_title: "تصفية حسب الدقة",
+  dl_quality_unknown: "غير معروف"
 };

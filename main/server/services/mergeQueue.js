@@ -68,7 +68,7 @@ function parseFfmpegTimeSeconds(line) {
   return parseInt(m[1], 10) * 3600 + parseInt(m[2], 10) * 60 + parseFloat(m[3]);
 }
 
-function cleanupEmptyPendingRoot(stagingDir) {
+export function cleanupEmptyPendingRoot(stagingDir) {
   try {
     const parentRoot = path.dirname(stagingDir);
     if (path.basename(parentRoot) === '.pending_merge' && fs.existsSync(parentRoot)) {
@@ -76,6 +76,85 @@ function cleanupEmptyPendingRoot(stagingDir) {
       if (remaining.length === 0) {
         fs.rmdirSync(parentRoot);
       }
+    }
+  } catch (_) {}
+}
+
+function computeDirBytesSync(dirPath) {
+  let total = 0;
+  try {
+    if (!fs.existsSync(dirPath)) return 0;
+    const entries = fs.readdirSync(dirPath, { withFileTypes: true });
+    for (const ent of entries) {
+      const full = path.join(dirPath, ent.name);
+      if (ent.isDirectory()) {
+        total += computeDirBytesSync(full);
+      } else {
+        try { total += fs.statSync(full).size || 0; } catch (_) {}
+      }
+    }
+  } catch (_) {}
+  return total;
+}
+
+/**
+ * Belirli bir videoya ait Oyun Modu geçici (.pending_merge/<videoId>) klasörünü güvenle siler.
+ * Yalnızca kullanıcı iptali, kalıcı hata veya tamamlanmış birleştirme sonrasında çağrılmalıdır.
+ * @param {string} videoId
+ * @param {object} [customSettings]
+ */
+export function removeStagingDirReliably(dirPath) {
+  if (!dirPath) return;
+  try {
+    if (fs.existsSync(dirPath)) {
+      fs.rmSync(dirPath, { recursive: true, force: true, maxRetries: 5, retryDelay: 250 });
+      cleanupEmptyPendingRoot(dirPath);
+    }
+  } catch (_) {}
+
+  // Windows Defender veya FFmpeg dosya kilidi (EBUSY/EPERM) anlık gecikme yaratırsa arka planda 5 kez daha dene
+  try {
+    if (fs.existsSync(dirPath)) {
+      let attempts = 0;
+      const timer = setInterval(() => {
+        attempts++;
+        try {
+          if (!fs.existsSync(dirPath)) {
+            cleanupEmptyPendingRoot(dirPath);
+            clearInterval(timer);
+            return;
+          }
+          fs.rmSync(dirPath, { recursive: true, force: true, maxRetries: 2, retryDelay: 150 });
+          if (!fs.existsSync(dirPath)) {
+            cleanupEmptyPendingRoot(dirPath);
+            clearInterval(timer);
+            return;
+          }
+        } catch (_) {}
+        if (attempts >= 5) {
+          clearInterval(timer);
+        }
+      }, 2000);
+      if (typeof timer.unref === 'function') timer.unref();
+    }
+  } catch (_) {}
+}
+
+export function cleanupStagingDirForVideo(videoId, customSettings = null) {
+  if (!videoId) return;
+  try {
+    const settings = customSettings || readDb()?.settings || {};
+    const mainBase = settings.downloadPath || defaultDownloadDir;
+    const fakapBase = (settings.fakapPath || '').trim() || path.join(mainBase, 'Fakap');
+    const candidates = [
+      getItemStagingDir(mainBase, videoId),
+      getItemStagingDir(fakapBase, videoId)
+    ];
+    if (!String(videoId).startsWith('fakap_')) {
+      candidates.push(getItemStagingDir(fakapBase, `fakap_${videoId}`));
+    }
+    for (const dir of candidates) {
+      removeStagingDirReliably(dir);
     }
   } catch (_) {}
 }
@@ -203,12 +282,7 @@ class MergeQueue {
     } catch (_) {}
 
     for (const dir of stagingCandidates) {
-      try {
-        if (dir && fs.existsSync(dir)) {
-          fs.rmSync(dir, { recursive: true, force: true });
-          cleanupEmptyPendingRoot(dir);
-        }
-      } catch (_) {}
+      removeStagingDirReliably(dir);
     }
 
     if (item && (item.status === 'pending_merge' || item.status === 'merging_deferred')) {
@@ -549,11 +623,8 @@ class MergeQueue {
     const actualQuality = !isMp3 ? getVideoResolution(finalOutputPath) : null;
     const actualDurationInfo = getVideoDurationFromFile(finalOutputPath);
 
-    // Çıktı doğrulandı, geçici ham klasörü tamamen temizle
-    try {
-      fs.rmSync(stagingDir, { recursive: true, force: true });
-      cleanupEmptyPendingRoot(stagingDir);
-    } catch (_) {}
+    // Çıktı doğrulandı, geçici ham klasörü Windows kilit korumalı olarak tamamen temizle
+    removeStagingDirReliably(stagingDir);
 
     const resolvedTitle = manifest?.title || item.title;
     updateHistoryItem(item.id, {
@@ -672,6 +743,168 @@ class MergeQueue {
       proc.on('error', () => resolve(false));
       proc.on('close', (code) => resolve(code === 0));
     });
+  }
+
+  /**
+   * .pending_merge altındaki sahipsiz (yetim) geçici klasörleri güvenle süpürür.
+   * KORUMA KURALI:
+   * - Durumu 'waiting', 'downloading', 'merging', 'pending_merge', 'merging_deferred',
+   *   'waiting_duration', 'waiting_live_processing' olan VEYA aktif indirme/birleştirme kuyruğunda
+   *   bulunan hiçbir videonun klasörüne ASLA dokunmaz (yarım kalan ve birleştirme bekleyenler %100 korunur).
+   * - Eğer veritabanında 'completed' görünen bir kaydın hedef .mp4 dosyası diskte yoksa ve .pending_merge
+   *   içinde tam inmiş (manifest.json + medya akışları, .part yok) dosyaları duruyorsa silmek yerine
+   *   'pending_merge' durumuna kurtarır.
+   * - Yalnızca birleştirmesi tamamlanıp kanal klasöründe sağlam videosu bulunan, kullanıcıca iptal/silinmiş
+   *   ('ignored') veya kalıcı 'failed' olmuş sahipsiz klasörleri temizler.
+   */
+  async sweepOrphanedPendingMergeDirs() {
+    let removedCount = 0;
+    let rescuedCount = 0;
+    let freedBytes = 0;
+
+    try {
+      const { downloadQueue } = await import('./downloader.js');
+      const db = readDb();
+      const history = Array.isArray(db.history) ? db.history : [];
+      const settings = db.settings || {};
+
+      const PROTECTED_STATUSES = new Set([
+        'waiting',
+        'downloading',
+        'merging',
+        'pending_merge',
+        'merging_deferred',
+        'waiting_duration',
+        'waiting_live_processing'
+      ]);
+
+      const protectedDirNames = new Set();
+      const historyBySafeId = new Map();
+
+      const markProtectedId = (rawId) => {
+        if (!rawId) return;
+        protectedDirNames.add(String(rawId));
+        try { protectedDirNames.add(sanitizeStagingId(rawId)); } catch (_) {}
+      };
+
+      // 1. Aktif Birleştirme Kuyruğu koruması
+      if (this.activeJob?.id) markProtectedId(this.activeJob.id);
+      for (const qId of this.queue) markProtectedId(qId);
+
+      // 2. Aktif ve Bekleyen İndirme Kuyruğu koruması
+      if (downloadQueue) {
+        if (downloadQueue.activeProcesses) {
+          for (const activeId of downloadQueue.activeProcesses.keys()) {
+            markProtectedId(activeId);
+          }
+        }
+        if (Array.isArray(downloadQueue.queue)) {
+          for (const qItem of downloadQueue.queue) {
+            if (qItem?.id) markProtectedId(qItem.id);
+          }
+        }
+      }
+
+      // 3. Veritabanı durum koruması
+      for (const item of history) {
+        if (!item || !item.id) continue;
+        historyBySafeId.set(String(item.id), item);
+        try { historyBySafeId.set(sanitizeStagingId(item.id), item); } catch (_) {}
+
+        if (PROTECTED_STATUSES.has(item.status)) {
+          markProtectedId(item.id);
+          if (item.stagingDir) {
+            protectedDirNames.add(path.basename(item.stagingDir));
+          }
+        }
+      }
+
+      const mainBase = settings.downloadPath || defaultDownloadDir;
+      const fakapBase = (settings.fakapPath || '').trim() || path.join(mainBase, 'Fakap');
+      const pendingRoots = Array.from(new Set([
+        getPendingMergeRoot(mainBase),
+        getPendingMergeRoot(fakapBase)
+      ]));
+
+      for (const pRoot of pendingRoots) {
+        if (!pRoot || !fs.existsSync(pRoot)) continue;
+
+        let entries = [];
+        try {
+          entries = fs.readdirSync(pRoot, { withFileTypes: true });
+        } catch (_) {
+          continue;
+        }
+
+        for (const ent of entries) {
+          if (!ent.isDirectory()) continue;
+          const dirName = ent.name;
+
+          // Korumalı (yarım kalan / duraklatılan / sırada / birleştirme bekleyen) klasörlere ASLA dokunma
+          if (protectedDirNames.has(dirName)) continue;
+
+          const subDir = path.join(pRoot, dirName);
+          const histItem = historyBySafeId.get(dirName) || null;
+
+          // Kurtarma Koruması: Kayıt 'completed' görünüyor ama hedef dosya diskte yoksa ve içeride tam inmiş
+          // manifest.json + medya akışları varsa, silmek yerine 'pending_merge' durumuna geri kurtar!
+          if (histItem && histItem.status === 'completed') {
+            const finalExists = Boolean(histItem.filePath && fs.existsSync(histItem.filePath));
+            if (!finalExists) {
+              try {
+                const subFiles = fs.readdirSync(subDir);
+                const hasManifest = subFiles.includes('manifest.json');
+                const hasIncompletePart = subFiles.some(f => f.endsWith('.part') || f.endsWith('.ytdl') || f.includes('.part-Frag'));
+                const mediaCount = subFiles.filter(f => f !== 'manifest.json' && !f.startsWith('_merged_out') && !NON_MEDIA_EXTS.has(path.extname(f).toLowerCase())).length;
+                if (hasManifest && !hasIncompletePart && mediaCount > 0) {
+                  updateHistoryItem(histItem.id, {
+                    status: 'pending_merge',
+                    progress: 100,
+                    stagingDir: subDir
+                  });
+                  rescuedCount++;
+                  continue;
+                }
+              } catch (_) {}
+            }
+          }
+
+          // Buraya ulaşıldıysa klasör kesin olarak yetimdir (zaten birleştirilip kanal klasörüne taşınmış,
+          // kullanıcı tarafından iptal/silinmiş veya kalıcı hata almış eski kalıntı).
+          const dirBytes = computeDirBytesSync(subDir);
+          try {
+            fs.rmSync(subDir, { recursive: true, force: true, maxRetries: 3, retryDelay: 150 });
+            if (!fs.existsSync(subDir)) {
+              removedCount++;
+              freedBytes += dirBytes;
+            }
+          } catch (rmErr) {
+            console.warn(`[PendingMerge Temizlik] Klasör silinemedi (${subDir}):`, rmErr.message);
+          }
+        }
+
+        try {
+          if (fs.existsSync(pRoot) && fs.readdirSync(pRoot).length === 0) {
+            fs.rmdirSync(pRoot);
+          }
+        } catch (_) {}
+      }
+
+      if (removedCount > 0 || rescuedCount > 0) {
+        const freedLabel = formatByteSize(freedBytes) || '0 MB';
+        if (removedCount > 0) {
+          addTerminalLog(`[Bakım / Oyun Modu] .pending_merge içinde ${removedCount} adet yetim geçici klasör temizlendi (${freedLabel} disk alanı geri kazanıldı).`, 'success');
+        }
+        if (rescuedCount > 0) {
+          addTerminalLog(`[Bakım / Oyun Modu] ${rescuedCount} adet birleştirilmemiş tam indirme 'Birleştirme Bekliyor' kuyruğuna kurtarıldı.`, 'info');
+          broadcast('db_update', readDb());
+        }
+      }
+    } catch (err) {
+      console.error('[PendingMerge Sweep Hatası]:', err.message);
+    }
+
+    return { removedCount, rescuedCount, freedBytes };
   }
 }
 
