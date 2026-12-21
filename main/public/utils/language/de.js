@@ -1335,5 +1335,6 @@ export const de = {
   sb_cat_music_offtopic: "Musikfremd",
   dl_quality_all: "Alle Qualitäten",
   dl_quality_filter_title: "Nach Auflösung filtern",
-  dl_quality_unknown: "Unbekannt"
+  dl_quality_unknown: "Unbekannt",
+  btn_open_facebook: "In Facebook öffnen"
 };

@@ -296,6 +296,7 @@ export function setupDownloaderUrlInput() {
     const isYtVideo = /youtube\.com\/(watch|shorts)|youtu\.be\//i.test(rawVal);
     const isTikTok = /tiktok\.com/i.test(rawVal);
     const isInstagram = /instagram\.com/i.test(rawVal);
+    const isFacebook = /(?:facebook\.com|fb\.watch|fb\.com)/i.test(rawVal);
     const isTwitter = /(twitter|x)\.com/i.test(rawVal);
     const isSoundCloud = /soundcloud\.com/i.test(rawVal);
     const isValidHttp = /^https?:\/\//i.test(rawVal);
@@ -324,6 +325,12 @@ export function setupDownloaderUrlInput() {
       badge.style.color = '#a855f7';
       badge.style.border = '1px solid rgba(168, 85, 247, 0.3)';
       hint.innerHTML = `<i data-lucide="check-circle" style="width:13px;height:13px;color:#a855f7;"></i> <span>Instagram medya bağlantısı hazır.</span>`;
+    } else if (isFacebook) {
+      badge.textContent = 'Facebook';
+      badge.style.background = 'rgba(24, 119, 242, 0.16)';
+      badge.style.color = '#3b82f6';
+      badge.style.border = '1px solid rgba(24, 119, 242, 0.4)';
+      hint.innerHTML = `<i data-lucide="check-circle" style="width:13px;height:13px;color:#3b82f6;"></i> <span>Facebook video / Reels bağlantısı hazır.</span>`;
     } else if (isTwitter) {
       badge.textContent = 'X / Twitter';
       badge.style.background = 'rgba(148, 163, 184, 0.15)';

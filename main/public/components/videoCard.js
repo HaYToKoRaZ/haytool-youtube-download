@@ -151,6 +151,9 @@ export function renderVideoGrid(gridElement, videosList, viewMode) {
       } else if (platform === 'instagram') {
         webActionBtnTitle = t.btn_open_instagram || "Instagram'da Aç";
         webActionBtnSvg = (typeof getPlatformSvgIcon === 'function') ? getPlatformSvgIcon('instagram', 16) : youtubeSvgIcon;
+      } else if (platform === 'facebook') {
+        webActionBtnTitle = t.btn_open_facebook || "Facebook'ta Aç";
+        webActionBtnSvg = (typeof getPlatformSvgIcon === 'function') ? getPlatformSvgIcon('facebook', 16) : youtubeSvgIcon;
       } else if (platform !== 'youtube') {
         webActionBtnTitle = t.btn_open_in_browser || "Kaynağı Aç";
         webActionBtnSvg = (typeof getPlatformSvgIcon === 'function') ? getPlatformSvgIcon(platform, 16) : youtubeSvgIcon;
@@ -162,6 +165,7 @@ export function renderVideoGrid(gridElement, videosList, viewMode) {
         if (!extWeb) {
           const rawHandle = String(item.channelName || '').replace(/^@+/, '').trim();
           if (platform === 'instagram') extWeb = rawHandle ? `https://www.instagram.com/${rawHandle}/` : 'https://www.instagram.com/';
+          else if (platform === 'facebook') extWeb = 'https://www.facebook.com/';
           else if (platform === 'x') extWeb = rawHandle ? `https://x.com/${rawHandle}` : 'https://x.com/';
           else if (platform === 'tiktok') extWeb = rawHandle ? `https://www.tiktok.com/@${rawHandle}` : 'https://www.tiktok.com/';
           else extWeb = 'https://google.com';
@@ -482,6 +486,7 @@ export function renderVideoGrid(gridElement, videosList, viewMode) {
         let badgeBg = 'rgba(0, 0, 0, 0.85)';
         if (platform === 'x') badgeBg = 'rgba(15, 23, 42, 0.9)';
         else if (platform === 'instagram') badgeBg = 'linear-gradient(45deg, #f09433 0%, #e6683c 25%, #dc2743 50%, #cc2366 75%, #bc1888 100%)';
+        else if (platform === 'facebook') badgeBg = '#1877F2';
 
         cornerActionBtnHtml = `
           <span class="video-card-platform-corner-badge" title="${platform.toUpperCase()}" style="position: absolute; top: 8px; left: 8px; z-index: 5; display: inline-flex; align-items: center; justify-content: center; width: 26px; height: 26px; border-radius: 6px; background: ${badgeBg}; color: #ffffff; box-shadow: 0 2px 8px rgba(0,0,0,0.5); border: 1px solid rgba(255,255,255,0.22); pointer-events: none;">
@@ -517,6 +522,8 @@ export function renderVideoGrid(gridElement, videosList, viewMode) {
           profUrl = rawHandle ? `https://x.com/${rawHandle}` : 'https://x.com/';
         } else if (platform === 'tiktok') {
           profUrl = rawHandle ? `https://www.tiktok.com/@${rawHandle}` : 'https://www.tiktok.com/';
+        } else if (platform === 'facebook') {
+          profUrl = targetWebUrl || 'https://www.facebook.com/';
         } else if (targetWebUrl) {
           profUrl = targetWebUrl;
         }

@@ -3,7 +3,7 @@ import { spawn } from 'child_process';
 import fs from 'fs';
 import path from 'path';
 import { fileURLToPath } from 'url';
-import { ytdlpPath } from './paths.js';
+import { ytdlpPath, spawnYtdlp } from './paths.js';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -398,7 +398,35 @@ export function extractPageMeta(html, baseUrl = '') {
  * @param {string} targetUrl 
  * @returns {Promise<{ title?: string, streamUrl?: string, streamType?: string }|null>}
  */
-export function tryExtractWithYtdlp(targetUrl) {
+export async function tryExtractWithYtdlp(rawTargetUrl) {
+  let targetUrl = rawTargetUrl;
+  try {
+    if (/(?:facebook\.com|fb\.watch|fb\.com)\//i.test(targetUrl)) {
+      const u = new URL(targetUrl);
+      if (/^(?:m|web|mbasic|touch)\.facebook\.com$/i.test(u.hostname)) {
+        u.hostname = 'www.facebook.com';
+        targetUrl = u.href;
+      }
+      if (/facebook\.com\/share\/[vr]\/|fb\.watch\//i.test(targetUrl)) {
+        const resp = await fetch(targetUrl, {
+          method: 'GET',
+          redirect: 'follow',
+          signal: AbortSignal.timeout(6000),
+          headers: { 'User-Agent': USER_AGENT, 'Accept': 'text/html' }
+        });
+        try { resp.body?.cancel(); } catch {}
+        if (resp && resp.url) {
+          const fu = new URL(resp.url);
+          if (fu.pathname.startsWith('/login') && fu.searchParams.get('next')) {
+            targetUrl = fu.searchParams.get('next') || targetUrl;
+          } else if (!fu.pathname.startsWith('/login')) {
+            targetUrl = resp.url;
+          }
+        }
+      }
+    }
+  } catch {}
+
   return new Promise((resolve) => {
     try {
       const args = [
@@ -410,7 +438,7 @@ export function tryExtractWithYtdlp(targetUrl) {
         targetUrl
       ];
 
-      const proc = spawn(ytdlpPath, args);
+      const proc = spawnYtdlp(args);
       let stdout = '';
       let stderr = '';
 
@@ -445,10 +473,11 @@ export function tryExtractWithYtdlp(targetUrl) {
                 streamUrl = hlsFormat.manifest_url || hlsFormat.url;
                 streamType = 'm3u8';
               } else {
-                // 2b. Hem ses hem video içeren (progressive) mp4 formatı
+                // 2b. Hem ses hem video içeren (progressive — Facebook 'hd'/'sd' dahil) mp4 formatı
+                const rankCombo = (f) => (f.height || (f.format_id === 'hd' ? 720 : (f.format_id === 'sd' ? 360 : 0))) * 10 + (f.quality || 0);
                 const comboFormat = data.formats
                   .filter(f => f.url && f.vcodec !== 'none' && f.acodec !== 'none')
-                  .sort((a, b) => (b.height || 0) - (a.height || 0))[0];
+                  .sort((a, b) => rankCombo(b) - rankCombo(a))[0];
                 if (comboFormat) {
                   streamUrl = comboFormat.url;
                   streamType = 'mp4';
@@ -468,6 +497,8 @@ export function tryExtractWithYtdlp(targetUrl) {
             if (streamUrl) {
               return resolve({
                 title: data.title || '',
+                poster: data.thumbnail || '',
+                resolvedSourceUrl: data.webpage_url || targetUrl,
                 streamUrl,
                 streamType
               });
@@ -1330,22 +1361,24 @@ export async function extractStreamFromUrl(rawUrl, preferredMethod = 'auto') {
       };
     }
 
-    if (preferredMethod === 'ytdlp') {
+    const isYtdlpFirstPlatform = /(?:facebook\.com|fb\.watch|fb\.com|instagram\.com|tiktok\.com|(?:twitter|x)\.com|vimeo\.com|dailymotion\.com|twitch\.tv)\//i.test(targetUrl);
+    if (preferredMethod === 'ytdlp' || (preferredMethod !== 'embed' && isYtdlpFirstPlatform)) {
       const ytdlpResult = await tryExtractWithYtdlp(targetUrl);
       if (ytdlpResult && ytdlpResult.streamUrl) {
+        const refUrl = ytdlpResult.resolvedSourceUrl || targetUrl;
         return {
           success: true,
           title: cleanWebStreamTitle(ytdlpResult.title) || 'Web Video Akışı (yt-dlp)',
-          sourceUrl: targetUrl,
+          sourceUrl: refUrl,
           streamUrl: ytdlpResult.streamUrl,
           streamType: ytdlpResult.streamType,
           embedUrl: null,
           directStreamUrl: ytdlpResult.streamUrl,
-          streamReferer: targetUrl,
-          allStreams: [{ label: `yt-dlp Akışı (${ytdlpResult.streamType.toUpperCase()})`, url: ytdlpResult.streamUrl, rawUrl: ytdlpResult.streamUrl, type: ytdlpResult.streamType, referer: targetUrl }],
+          streamReferer: refUrl,
+          allStreams: [{ label: `yt-dlp Akışı (${ytdlpResult.streamType.toUpperCase()})`, url: ytdlpResult.streamUrl, rawUrl: ytdlpResult.streamUrl, type: ytdlpResult.streamType, referer: refUrl }],
           tracks: [],
-          poster: '',
-          referer: targetUrl
+          poster: ytdlpResult.poster || '',
+          referer: refUrl
         };
       }
     }
@@ -1402,11 +1435,12 @@ export async function extractStreamFromUrl(rawUrl, preferredMethod = 'auto') {
     chosenEmbedUrl = await scanEmbedIframes({ movieIframes, targetUrl, preferredMethod, directStreams, streamRefererMap, streamTypeMap, allTracks, chosenEmbedUrl });
     directStreams = Array.from(new Set(directStreams));
 
-    if (directStreams.length === 0 && chosenEmbedUrl && !chosenEmbedUrl.includes('youtube.com') && !chosenEmbedUrl.includes('youtu.be')) {
-      const ytdlpResult = await tryExtractWithYtdlp(chosenEmbedUrl);
+    const ytdlpFallbackTarget = chosenEmbedUrl || targetUrl;
+    if (directStreams.length === 0 && ytdlpFallbackTarget && !ytdlpFallbackTarget.includes('youtube.com') && !ytdlpFallbackTarget.includes('youtu.be')) {
+      const ytdlpResult = await tryExtractWithYtdlp(ytdlpFallbackTarget);
       if (ytdlpResult && ytdlpResult.streamUrl) {
         directStreams.push(ytdlpResult.streamUrl);
-        streamRefererMap.set(ytdlpResult.streamUrl, chosenEmbedUrl);
+        streamRefererMap.set(ytdlpResult.streamUrl, ytdlpFallbackTarget);
         if (ytdlpResult.streamType === 'm3u8' || isHlsStreamUrl(ytdlpResult.streamUrl, streamTypeMap)) {
           streamTypeMap.set(ytdlpResult.streamUrl, 'm3u8');
         }

@@ -1335,5 +1335,6 @@ export const ru = {
   sb_cat_music_offtopic: "Не музыка",
   dl_quality_all: "Все качества",
   dl_quality_filter_title: "Фильтр по разрешению",
-  dl_quality_unknown: "Неизвестно"
+  dl_quality_unknown: "Неизвестно",
+  btn_open_facebook: "Открыть в Facebook"
 };

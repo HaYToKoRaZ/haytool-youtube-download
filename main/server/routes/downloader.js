@@ -28,6 +28,89 @@ function extractVideoId(url) {
   return match ? match[1] : null;
 }
 
+function isFacebookUrl(u) {
+  if (!u || typeof u !== 'string') return false;
+  return /(?:^|\/\/|\.)(?:facebook\.com|fb\.watch|fb\.com)\//i.test(u);
+}
+
+/**
+ * Facebook mobil/paylaşım (m.facebook.com, /share/v/, /share/r/, fb.watch) bağlantılarını
+ * yt-dlp'nin doğrudan çözebileceği kanonik www.facebook.com adresine dönüştürür.
+ */
+async function normalizeFacebookUrl(rawUrl) {
+  if (!rawUrl || !isFacebookUrl(rawUrl)) return rawUrl;
+  let normalized = rawUrl.trim();
+  try {
+    const parsed = new URL(normalized);
+    if (/^(?:m|web|mbasic|touch)\.facebook\.com$/i.test(parsed.hostname)) {
+      parsed.hostname = 'www.facebook.com';
+      normalized = parsed.href;
+    }
+    if (/facebook\.com\/share\/[vr]\/|fb\.watch\//i.test(normalized)) {
+      const resp = await fetch(normalized, {
+        method: 'GET',
+        redirect: 'follow',
+        signal: AbortSignal.timeout(6000),
+        headers: {
+          'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/133.0.0.0 Safari/537.36',
+          'Accept': 'text/html,application/xhtml+xml'
+        }
+      });
+      try { resp.body?.cancel(); } catch {}
+      if (resp && resp.url) {
+        const finalU = new URL(resp.url);
+        if (finalU.pathname.startsWith('/login') && finalU.searchParams.get('next')) {
+          const nextUrl = finalU.searchParams.get('next');
+          if (isFacebookUrl(nextUrl)) return nextUrl;
+        } else if (isFacebookUrl(resp.url) && !finalU.pathname.startsWith('/login')) {
+          return resp.url;
+        }
+      }
+    }
+  } catch {}
+  return normalized;
+}
+
+/**
+ * Facebook'un "17K views · 175 reactions | Başlık | Sayfa Adı" biçimindeki başlıklarını temizler.
+ */
+function parseFacebookTitleAndAuthor(rawTitle = '', rawDesc = '', uploader = '', uploaderId = '') {
+  let author = (uploader && uploader !== 'NA' && uploader.toLowerCase() !== 'facebook') ? uploader.trim() : '';
+  let title = (rawTitle && rawTitle !== 'NA') ? rawTitle.trim() : '';
+
+  const segments = title.split(/\s*[|｜]\s*/).map(s => s.trim()).filter(Boolean);
+  const statsRe = /^(?:[\d.,]+\s*[KMBBinMrb]?\s*(?:views|görüntüleme|reactions|ifade|beğeni|likes|comments|yorum|shares|paylaşım|조회수|vues|Aufrufe|visualizaciones)\b[\s·•-]*)+$/i;
+
+  if (segments.length >= 2) {
+    while (segments.length > 1 && statsRe.test(segments[0])) {
+      segments.shift();
+    }
+    if (segments.length >= 2) {
+      const tail = segments[segments.length - 1];
+      if (!author && tail.length >= 2 && tail.length <= 60 && !tail.includes('#') && !/^https?:/i.test(tail)) {
+        author = tail;
+        segments.pop();
+      } else if (author && tail.toLowerCase() === author.toLowerCase()) {
+        segments.pop();
+      }
+    }
+    title = segments.join(' - ').trim();
+  } else {
+    title = title.replace(/^(?:[\d.,]+\s*[KMBBinMrb]?\s*(?:views|görüntüleme|reactions|ifade|beğeni|likes)\s*[·•|｜-]\s*)+/i, '').trim();
+  }
+
+  if ((!title || statsRe.test(title) || /^facebook\s*video/i.test(title)) && rawDesc && rawDesc !== 'NA' && !rawDesc.startsWith('http')) {
+    title = rawDesc.trim();
+  }
+  if (!author && uploaderId && uploaderId !== 'NA') {
+    author = uploaderId.trim();
+  }
+  if (!title) {
+    title = author ? `${author} Facebook Videosu` : 'Facebook Videosu';
+  }
+  return { title, author: author || 'Facebook' };
+}
+
 /**
  * yt-dlp kullanarak videonun başlık, kanal adı ve kanal ID bilgilerini çeker.
  * 
@@ -75,11 +158,16 @@ function fetchMetadataViaYtdlp(target, isDirectUrl = false) {
           let cleanTitle = rawTitle;
           let channelName = uploader || '';
 
-          const isInstagram = isDirectUrl && (targetUrl.includes('instagram.com') || targetUrl.includes('/reel/') || targetUrl.includes('/p/'));
+          const isInstagram = isDirectUrl && (targetUrl.includes('instagram.com') || targetUrl.includes('/reel/') && !isFacebookUrl(targetUrl) || targetUrl.includes('/p/'));
+          const isFacebook = isDirectUrl && isFacebookUrl(targetUrl);
           const isX = isDirectUrl && (targetUrl.includes('x.com') || targetUrl.includes('twitter.com'));
           const isTikTok = isDirectUrl && targetUrl.includes('tiktok.com');
 
-          if (isInstagram) {
+          if (isFacebook) {
+            const fbParsed = parseFacebookTitleAndAuthor(rawTitle, rawDesc, uploader, uploaderId);
+            cleanTitle = fbParsed.title;
+            channelName = fbParsed.author;
+          } else if (isInstagram) {
             const igMatch = rawTitle.match(/^(?:Video|Post) by ([a-zA-Z0-9._]+)/i);
             const igUsername = (igMatch && igMatch[1]) ? igMatch[1] : (uploaderId || uploader);
             if (igUsername && igUsername.toLowerCase() !== 'instagram') {
@@ -206,14 +294,24 @@ router.post('/download', localhostOnly, async (req, res) => {
   }
 
   const normalizedIncoming = unwrapProxyStreamUrl(url);
-  const effectiveIncomingUrl = normalizedIncoming.url || url;
+  let effectiveIncomingUrl = normalizedIncoming.url || url;
   if (!effectiveReferer && normalizedIncoming.referer) {
     effectiveReferer = normalizedIncoming.referer;
   }
 
+  // Web İzle'den indir tıklandığında kaynak sayfa bir Facebook videosuysa fbcdn tekil akışı yerine
+  // doğrudan Facebook video sayfasını yt-dlp'ye vererek tam HD (video+ses birleşik) indirme sağla
+  if (effectiveReferer && isFacebookUrl(effectiveReferer) && /(\/reel\/|\/reels\/|\/videos\/|watch\/?\?v=|\/share\/[vr]\/|fb\.watch\/|video\.php\?v=|story_fbid=)/i.test(effectiveReferer)) {
+    effectiveIncomingUrl = effectiveReferer;
+  }
+  if (isFacebookUrl(effectiveIncomingUrl)) {
+    effectiveIncomingUrl = await normalizeFacebookUrl(effectiveIncomingUrl);
+  }
+
+  const isSocialYtdlpUrl = isFacebookUrl(effectiveIncomingUrl) || /(?:instagram\.com|tiktok\.com|(?:twitter|x)\.com)\//i.test(effectiveIncomingUrl || '');
   const isKnownWebStreamSite = /(?:jetfilmizle|dizipal|fullhdfilmizlesene|hdfilmcehennemi|filmmakinesi)\./i.test(effectiveIncomingUrl || '');
-  const isWebStreamRequest = incomingPlatform === 'webstream' || isKnownWebStreamSite ||
-    (effectiveIncomingUrl && (effectiveIncomingUrl.includes('.m3u8') || effectiveIncomingUrl.includes('.mpd') || (url && url.includes('/api/tools/web-stream-proxy?'))));
+  const isWebStreamRequest = !isSocialYtdlpUrl && (incomingPlatform === 'webstream' || isKnownWebStreamSite ||
+    (effectiveIncomingUrl && (effectiveIncomingUrl.includes('.m3u8') || effectiveIncomingUrl.includes('.mpd') || (url && url.includes('/api/tools/web-stream-proxy?')))));
 
   if (isWebStreamRequest) {
     isDirectUrl = true;
@@ -252,12 +350,12 @@ router.post('/download', localhostOnly, async (req, res) => {
     if (/^[a-zA-Z0-9_-]{11}$/.test(url)) {
       targetVideoId = url;
       finalDownloadUrl = `https://www.youtube.com/watch?v=${targetVideoId}`;
-    } else if (url && (url.startsWith('http://') || url.startsWith('https://'))) {
-      // Çoklu platform (TikTok, Twitter/X, Instagram veya diğer yt-dlp destekli URL'ler)
+    } else if (effectiveIncomingUrl && (effectiveIncomingUrl.startsWith('http://') || effectiveIncomingUrl.startsWith('https://'))) {
+      // Çoklu platform (TikTok, Twitter/X, Instagram, Facebook veya diğer yt-dlp destekli URL'ler)
       isDirectUrl = true;
-      finalDownloadUrl = url;
+      finalDownloadUrl = effectiveIncomingUrl;
       // Benzersiz ID üret
-      const hashId = crypto.createHash('md5').update(url).digest('hex').slice(0, 11);
+      const hashId = crypto.createHash('md5').update(effectiveIncomingUrl).digest('hex').slice(0, 11);
       targetVideoId = 'ext_' + hashId;
     }
   } else {
@@ -271,7 +369,7 @@ router.post('/download', localhostOnly, async (req, res) => {
   // Varsayılan platform ismi ve platform tipi tespiti
   let defaultChannelName = 'Manuel İndirme';
   let detectedPlatform = 'youtube';
-  const lowerUrl = (url || '').toLowerCase();
+  const lowerUrl = (effectiveIncomingUrl || url || '').toLowerCase();
   if (isWebStreamRequest) {
     defaultChannelName = 'Web Dizi & Film';
     detectedPlatform = 'webstream';
@@ -284,21 +382,30 @@ router.post('/download', localhostOnly, async (req, res) => {
   } else if (lowerUrl.includes('instagram.com')) {
     defaultChannelName = 'Instagram';
     detectedPlatform = 'instagram';
+  } else if (isFacebookUrl(lowerUrl)) {
+    defaultChannelName = 'Facebook';
+    detectedPlatform = 'facebook';
   } else if (isDirectUrl) {
     detectedPlatform = 'other';
   }
 
   // URL'den kullanıcı adı ön tespiti (Fallback)
   let extractedHandle = '';
+  const sourceForHandle = effectiveIncomingUrl || url || '';
   if (detectedPlatform === 'x') {
-    const m = url.match(/(?:twitter|x)\.com\/([a-zA-Z0-9_]+)\/status/i);
+    const m = sourceForHandle.match(/(?:twitter|x)\.com\/([a-zA-Z0-9_]+)\/status/i);
     if (m && m[1] && m[1].toLowerCase() !== 'i') extractedHandle = '@' + m[1];
   } else if (detectedPlatform === 'tiktok') {
-    const m = url.match(/tiktok\.com\/@([a-zA-Z0-9_.-]+)/i);
+    const m = sourceForHandle.match(/tiktok\.com\/@([a-zA-Z0-9_.-]+)/i);
     if (m && m[1]) extractedHandle = '@' + m[1];
   } else if (detectedPlatform === 'instagram') {
-    const m = url.match(/instagram\.com\/([a-zA-Z0-9_.-]+)\/(?:reel|p)\//i);
+    const m = sourceForHandle.match(/instagram\.com\/([a-zA-Z0-9_.-]+)\/(?:reel|p)\//i);
     if (m && m[1] && !['reels', 'p', 'stories', 'tv'].includes(m[1].toLowerCase())) extractedHandle = '@' + m[1];
+  } else if (detectedPlatform === 'facebook') {
+    const m = sourceForHandle.match(/facebook\.com\/([a-zA-Z0-9_.-]+)\/(?:videos|posts)\//i);
+    if (m && m[1] && !['watch', 'reel', 'reels', 'share', 'groups', 'events'].includes(m[1].toLowerCase())) {
+      extractedHandle = m[1];
+    }
   }
   if (extractedHandle) defaultChannelName = extractedHandle;
 
@@ -328,8 +435,8 @@ router.post('/download', localhostOnly, async (req, res) => {
       }
       
       // Eğer hâlâ başlık yoksa veya doğrudan URL ise yt-dlp ile çözmeyi dene (webstream hariç)
-      if (!isWebStreamRequest && (!title || !channelName || title.startsWith('http') || !duration)) {
-        metadata = await fetchMetadataViaYtdlp(isDirectUrl ? url : targetVideoId, isDirectUrl);
+      if (!isWebStreamRequest && (!title || !channelName || title.startsWith('http') || !duration || detectedPlatform === 'facebook')) {
+        metadata = await fetchMetadataViaYtdlp(isDirectUrl ? finalDownloadUrl : targetVideoId, isDirectUrl);
         if (metadata) {
           title = metadata.title || title;
           channelName = metadata.channelName || channelName;
@@ -364,8 +471,14 @@ router.post('/download', localhostOnly, async (req, res) => {
       if (title === 'NA' || !title) {
         title = (channelName && channelName !== 'Instagram') ? `${channelName} Instagram Videosu` : 'Instagram Videosu';
       }
+    } else if (detectedPlatform === 'facebook') {
+      const fbClean = parseFacebookTitleAndAuthor(title || '', '', channelName || '', '');
+      title = fbClean.title;
+      if (!channelName || channelName === 'Facebook' || channelName === 'Manuel İndirme') {
+        channelName = fbClean.author || extractedHandle || 'Facebook';
+      }
     }
-    if (!channelName || channelName === 'Instagram' || channelName === 'TikTok' || channelName === 'Twitter / X' || channelName === 'Manuel İndirme') {
+    if (!channelName || channelName === 'Instagram' || channelName === 'Facebook' || channelName === 'TikTok' || channelName === 'Twitter / X' || channelName === 'Manuel İndirme') {
       if (extractedHandle) channelName = extractedHandle;
     }
     if (channelName && (!channelId || channelId === 'manual')) {

@@ -1335,5 +1335,6 @@ export const ar = {
   sb_cat_music_offtopic: "خارج الموسيقى",
   dl_quality_all: "كل الجودات",
   dl_quality_filter_title: "تصفية حسب الدقة",
-  dl_quality_unknown: "غير معروف"
+  dl_quality_unknown: "غير معروف",
+  btn_open_facebook: "فتح في Facebook"
 };

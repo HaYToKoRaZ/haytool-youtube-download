@@ -1336,5 +1336,6 @@ export const tr = {
   sb_cat_music_offtopic: "Müzik Dışı",
   dl_quality_all: "Tüm Kaliteler",
   dl_quality_filter_title: "Çözünürlüğe Göre Filtrele",
-  dl_quality_unknown: "Belirsiz"
+  dl_quality_unknown: "Belirsiz",
+  btn_open_facebook: "Facebook'ta Aç"
 };

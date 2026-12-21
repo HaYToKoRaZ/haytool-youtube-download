@@ -885,7 +885,7 @@ export class DownloadQueue {
           filePath: '',
           isStandalone: video.isStandalone || false,
           duration: video.duration || '',
-          platform: video.platform || (video.url && (video.url.includes('tiktok.com') ? 'tiktok' : (video.url.includes('twitter.com') || video.url.includes('x.com') ? 'x' : (video.url.includes('instagram.com') ? 'instagram' : 'youtube')))) || 'youtube',
+          platform: video.platform || (video.url && (video.url.includes('tiktok.com') ? 'tiktok' : (video.url.includes('twitter.com') || video.url.includes('x.com') ? 'x' : (video.url.includes('instagram.com') ? 'instagram' : ((video.url.includes('facebook.com') || video.url.includes('fb.watch') || video.url.includes('fb.com')) ? 'facebook' : 'youtube'))))) || 'youtube',
           webUrl: video.webUrl || video.url || '',
           referer: video.referer || '',
           customFormat: video.customFormat || 'video-best',
@@ -1191,6 +1191,8 @@ export class DownloadQueue {
         folderSubName = '0-X';
       } else if (vUrl.includes('instagram.com') || video.platform === 'instagram') {
         folderSubName = '0-Instagram';
+      } else if (vUrl.includes('facebook.com') || vUrl.includes('fb.watch') || vUrl.includes('fb.com') || video.platform === 'facebook') {
+        folderSubName = '0-Facebook';
       } else if (!isFollowedChannel) {
         folderSubName = '0-Unfollowed';
       }
@@ -1436,24 +1438,39 @@ export class DownloadQueue {
           'video-best': 4320, 'video-4k': 4320, 'video-2160p': 4320, 'video-1440p': 1440, 'video-2k': 1440, 'video-1080p': 1080
         };
         const maxH = formatHeightMap[fmt] || 1080;
+        if (!isYouTubeUrl) {
+          // Facebook / Instagram / TikTok dikey (9:16, örn. 1080x1920) Reels ve height=null ('hd'/'sd') akışları koru
+          const socialMaxDim = maxH <= 480 ? 854 : (maxH <= 720 ? 1280 : (maxH <= 1080 ? 1920 : (maxH <= 1440 ? 2560 : maxH)));
+          const vSocial = `bestvideo[height<=?${socialMaxDim}]${excludeAv01}`;
+          args.push('-f', `${vSocial}+bestaudio/best[height<=?${socialMaxDim}]/bestvideo+bestaudio/best`);
+          if (hasWorkingFfmpeg) args.push('--merge-output-format', 'mp4');
+        } else {
+          const vSpec = `bestvideo[height<=${maxH}]${excludeAv01}`;
+          if (isDeferMerge) {
+            args.push('-f', `((${vSpec}),(${audioPrefChain}))/best[height<=${maxH}]/best`);
+          } else {
+            args.push('-f', `${vSpec}+bestaudio[language^=${prefLang}]/${vSpec}+bestaudio[language=original]/${vSpec}+bestaudio/best[height<=${maxH}]/best`);
+            if (hasWorkingFfmpeg) args.push('--merge-output-format', 'mp4');
+          }
+        }
+      }
+    } else {
+      const maxH = (videoQuality === '1080p') ? 1080 : ((videoQuality === '720p') ? 720 : 4320);
+      if (!isYouTubeUrl) {
+        const socialMaxDim = maxH <= 720 ? 1280 : (maxH <= 1080 ? 1920 : maxH);
+        const vSocial = `bestvideo[height<=?${socialMaxDim}]${excludeAv01}`;
+        args.push('-f', `${vSocial}+bestaudio/best[height<=?${socialMaxDim}]/bestvideo+bestaudio/best`);
+        if (hasWorkingFfmpeg) args.push('--merge-output-format', 'mp4');
+      } else {
         const vSpec = `bestvideo[height<=${maxH}]${excludeAv01}`;
-        if (isDeferMerge) {
+        if (actualMergeType === 'separate') {
+          args.push('-f', `${vSpec},${audioPrefChain}`);
+        } else if (isDeferMerge) {
           args.push('-f', `((${vSpec}),(${audioPrefChain}))/best[height<=${maxH}]/best`);
         } else {
           args.push('-f', `${vSpec}+bestaudio[language^=${prefLang}]/${vSpec}+bestaudio[language=original]/${vSpec}+bestaudio/best[height<=${maxH}]/best`);
           if (hasWorkingFfmpeg) args.push('--merge-output-format', 'mp4');
         }
-      }
-    } else {
-      const maxH = (videoQuality === '1080p') ? 1080 : ((videoQuality === '720p') ? 720 : 4320);
-      const vSpec = `bestvideo[height<=${maxH}]${excludeAv01}`;
-      if (actualMergeType === 'separate') {
-        args.push('-f', `${vSpec},${audioPrefChain}`);
-      } else if (isDeferMerge) {
-        args.push('-f', `((${vSpec}),(${audioPrefChain}))/best[height<=${maxH}]/best`);
-      } else {
-        args.push('-f', `${vSpec}+bestaudio[language^=${prefLang}]/${vSpec}+bestaudio[language=original]/${vSpec}+bestaudio/best[height<=${maxH}]/best`);
-        if (hasWorkingFfmpeg) args.push('--merge-output-format', 'mp4');
       }
     }
 

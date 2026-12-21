@@ -1,7 +1,7 @@
 // Multimedia HaYTooL Chromium Extension Popup Script
 let BACKEND_PORT = 4141;
 let BACKEND_URL = 'http://127.0.0.1:4141';
-const CURRENT_EXT_VERSION = (chrome.runtime && chrome.runtime.getManifest && chrome.runtime.getManifest().version) || '12.5.6';
+const CURRENT_EXT_VERSION = (chrome.runtime && chrome.runtime.getManifest && chrome.runtime.getManifest().version) || '12.5.7';
 
 async function loadSettings() {
   try {
@@ -229,7 +229,7 @@ async function checkBackendAndVersion() {
   return false;
 }
 
-// Aktif Sekmeyi Analiz Et (YouTube, TikTok, X, Instagram)
+// Aktif Sekmeyi Analiz Et (YouTube, TikTok, X, Instagram, Facebook)
 function analyzeUrl(url) {
   if (!url) return { type: 'none', platform: 'other' };
 
@@ -286,9 +286,95 @@ function analyzeUrl(url) {
       }
     }
 
+    // 5. Facebook (Watch, Reels, Videos, Share v/r, fb.watch, story/permalink)
+    if (host.includes('fb.watch')) {
+      if (u.pathname && u.pathname.replace(/\//g, '').length > 0) {
+        return { type: 'video', url, platform: 'Facebook' };
+      }
+    }
+    if (host.includes('facebook.com') || host === 'fb.com' || host.endsWith('.fb.com')) {
+      const p = u.pathname.toLowerCase();
+      const hasVideoQuery = u.searchParams.has('v') || u.searchParams.has('story_fbid');
+      const isWatchWithId = (p === '/watch' || p === '/watch/' || p.startsWith('/watch/live')) && u.searchParams.has('v');
+      const isWatchSubPath = /^\/watch\/[^/?#]+/.test(p) && !p.startsWith('/watch/live');
+      if (
+        isWatchWithId ||
+        isWatchSubPath ||
+        p.includes('/reel/') ||
+        p.includes('/reels/') ||
+        p.includes('/videos/') ||
+        p.includes('/video/') ||
+        p.includes('/share/v/') ||
+        p.includes('/share/r/') ||
+        p.includes('/posts/') ||
+        ((p === '/story.php' || p === '/permalink.php' || p === '/video.php' || p === '/photo.php') && hasVideoQuery)
+      ) {
+        return { type: 'video', url, platform: 'Facebook' };
+      }
+    }
+
     return { type: 'none', platform: 'other', url };
   } catch (e) {
     return { type: 'none', platform: 'other', url };
+  }
+}
+
+// Facebook ana akışında (feed / watch / grup) adres çubuğu değişmeden oynatılan aktif videonun kalıcı bağlantısını bulur
+async function resolveActiveFacebookVideoFromTab(tabId) {
+  try {
+    if (!chrome.scripting || !tabId) return null;
+    const results = await chrome.scripting.executeScript({
+      target: { tabId },
+      func: () => {
+        const isFbVideoHref = (href) => {
+          if (!href) return false;
+          return /(\/reel\/|\/reels\/|\/videos\/|\/watch\/?\?v=|\/share\/[vr]\/|video\.php\?v=|story_fbid=|\/posts\/)/i.test(href);
+        };
+        const toAbs = (href) => {
+          try {
+            const u = new URL(href, location.origin);
+            if (u.hostname.endsWith('facebook.com') || u.hostname.endsWith('fb.watch')) {
+              u.searchParams.delete('__cft__[0]');
+              u.searchParams.delete('__tn__');
+              return u.href;
+            }
+          } catch (_) {}
+          return '';
+        };
+
+        const videos = Array.from(document.querySelectorAll('video'));
+        const scored = [];
+        for (const v of videos) {
+          const r = v.getBoundingClientRect();
+          const visW = Math.max(0, Math.min(r.right, window.innerWidth) - Math.max(r.left, 0));
+          const visH = Math.max(0, Math.min(r.bottom, window.innerHeight) - Math.max(r.top, 0));
+          const visArea = visW * visH;
+          const isPlaying = !v.paused && !v.ended && v.readyState > 1;
+          if (!isPlaying && visArea < 120 * 120) continue;
+          scored.push({ el: v, score: (isPlaying ? 10000000 : 0) + visArea });
+        }
+        scored.sort((a, b) => b.score - a.score);
+
+        for (const cand of scored) {
+          let node = cand.el;
+          for (let depth = 0; depth < 15 && node && node !== document.body; depth++) {
+            const links = node.querySelectorAll ? node.querySelectorAll('a[href]') : [];
+            for (const a of links) {
+              const raw = a.getAttribute('href') || a.href || '';
+              if (isFbVideoHref(raw)) {
+                const abs = toAbs(raw);
+                if (abs) return { url: abs };
+              }
+            }
+            node = node.parentElement;
+          }
+        }
+        return null;
+      }
+    });
+    return results && results[0] && results[0].result ? results[0].result : null;
+  } catch (_) {
+    return null;
   }
 }
 
@@ -307,12 +393,20 @@ async function init() {
     const tabs = await chrome.tabs.query({ active: true, currentWindow: true });
     if (!tabs || !tabs[0]) return;
     const tab = tabs[0];
-    const detected = analyzeUrl(tab.url);
+    let detected = analyzeUrl(tab.url);
     detected.url = tab.url;
+
+    // Facebook ana akışında veya grup sayfasında aktif oynatılan video varsa kalıcı linkini DOM'dan yakala
+    if (detected.type === 'none' && tab.id && tab.url && /facebook\.com/i.test(tab.url)) {
+      const fbFound = await resolveActiveFacebookVideoFromTab(tab.id);
+      if (fbFound && fbFound.url) {
+        detected = { type: 'video', url: fbFound.url, platform: 'Facebook' };
+      }
+    }
     currentDetected = detected;
 
     targetTitleEl.textContent = tab.title || detected.platform;
-    targetUrlEl.textContent = tab.url;
+    targetUrlEl.textContent = detected.url || tab.url;
 
     videoOptionsPanel.classList.add('hidden');
     channelOptionsPanel.classList.add('hidden');
@@ -470,7 +564,7 @@ async function inspectActiveTabPlayerSource() {
     const results = await chrome.scripting.executeScript({
       target: { tabId: tab.id },
       func: () => {
-        const ignoreRe = /(google|doubleclick|googlesyndication|facebook|twitter|disqus|recaptcha|hcaptcha|turnstile|challenges\.cloudflare|analytics|googletagmanager|ads\.|adservice|banner|chat)/i;
+        const ignoreRe = /(google|doubleclick|googlesyndication|disqus|recaptcha|hcaptcha|turnstile|challenges\.cloudflare|analytics|googletagmanager|ads\.|adservice|banner|chat)/i;
         const pageTitle = (document.querySelector('meta[property="og:title"]')?.content || document.title || '').trim();
         const poster = (document.querySelector('meta[property="og:image"]')?.content || '').trim();
 

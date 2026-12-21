@@ -569,6 +569,7 @@ export function detectVideoPlatform(item) {
   if (url.includes('tiktok.com') || ch.includes('tiktok') || fp.includes('0-tiktok') || cid.startsWith('MS4wLjAB')) return 'tiktok';
   if (url.includes('twitter.com') || url.includes('x.com') || ch.includes('twitter') || fp.includes('0-x') || (id.startsWith('ext_') && /^\d{7,22}$/.test(cid))) return 'x';
   if (url.includes('instagram.com') || ch.includes('instagram') || fp.includes('0-instagram') || title.startsWith('video by ') || title.startsWith('post by ')) return 'instagram';
+  if (url.includes('facebook.com') || url.includes('fb.watch') || url.includes('fb.com') || ch === 'facebook' || fp.includes('0-facebook')) return 'facebook';
   if (id.startsWith('iptv_') || fp.includes('0-iptv') || fp.includes('\\iptv\\') || fp.includes('/iptv/') || item.platform === 'iptv' || cid === 'iptv_record') return 'iptv';
   if (id.startsWith('ws_') || fp.includes('0-web') || item.platform === 'webstream') return 'webstream';
   if (id.startsWith('ext_')) return 'other';
@@ -588,6 +589,8 @@ export function getPlatformSvgIcon(platform, size = 16) {
       return `<svg width="${size}" height="${size}" viewBox="0 0 24 24" fill="currentColor"><path d="M18.244 2.25h3.308l-7.227 8.26 8.502 11.24H16.17l-5.214-6.817L4.99 21.75H1.68l7.73-8.835L1.254 2.25H8.08l4.713 6.231zm-1.161 17.52h1.833L7.084 4.126H5.117z"/></svg>`;
     case 'instagram':
       return `<svg width="${size}" height="${size}" viewBox="0 0 24 24" fill="currentColor"><path d="M12 2.163c3.204 0 3.584.012 4.85.07 3.252.148 4.771 1.691 4.919 4.919.058 1.265.069 1.645.069 4.849 0 3.205-.012 3.584-.069 4.849-.149 3.225-1.664 4.771-4.919 4.919-1.266.058-1.644.07-4.85.07-3.204 0-3.584-.012-4.849-.07-3.26-.149-4.771-1.699-4.919-4.92-.058-1.265-.07-1.644-.07-4.849 0-3.204.013-3.583.07-4.849.149-3.227 1.664-4.771 4.919-4.919 1.266-.057 1.645-.069 4.849-.069zm0-2.163c-3.259 0-3.667.014-4.947.072-4.358.2-6.78 2.618-6.98 6.98-.059 1.281-.073 1.689-.073 4.948 0 3.259.014 3.668.072 4.948.2 4.358 2.618 6.78 6.98 6.98 1.281.058 1.689.072 4.948.072 3.259 0 3.668-.014 4.948-.072 4.354-.2 6.782-2.618 6.979-6.98.059-1.28.073-1.689.073-4.948 0-3.259-.014-3.667-.072-4.947-.196-4.354-2.617-6.78-6.979-6.98-1.281-.059-1.69-.073-4.949-.073zm0 5.838c-3.403 0-6.162 2.759-6.162 6.162s2.759 6.163 6.162 6.163 6.162-2.759 6.162-6.163c0-3.403-2.759-6.162-6.162-6.162zm0 10.162c-2.209 0-4-1.79-4-4 0-2.209 1.791-4 4-4s4 1.791 4 4c0 2.21-1.791 4-4 4zm6.406-11.845c-.796 0-1.441.645-1.441 1.44s.645 1.44 1.441 1.44c.795 0 1.439-.645 1.439-1.44s-.644-1.44-1.439-1.44z"/></svg>`;
+    case 'facebook':
+      return `<svg width="${size}" height="${size}" viewBox="0 0 24 24" fill="currentColor"><path d="M24 12.073c0-6.627-5.373-12-12-12s-12 5.373-12 12c0 5.99 4.388 10.954 10.125 11.854v-8.385H7.078v-3.47h3.047V9.43c0-3.007 1.792-4.669 4.533-4.669 1.312 0 2.686.235 2.686.235v2.953H15.83c-1.491 0-1.956.925-1.956 1.874v2.25h3.328l-.532 3.47h-2.796v8.385C19.612 23.027 24 18.062 24 12.073z"/></svg>`;
     case 'iptv':
       return `<svg width="${size}" height="${size}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="2" y="7" width="20" height="15" rx="2" ry="2"/><polyline points="17 2 12 7 7 2"/></svg>`;
     case 'other':
@@ -618,6 +621,9 @@ export function getSiteFaviconFallbackDataUri(platform = 'other') {
   }
   if (platform === 'instagram') {
     return "data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Cdefs%3E%3ClinearGradient id='ig' x1='0%25' y1='100%25' x2='100%25' y2='0%25'%3E%3Cstop offset='0%25' stop-color='%23f09433'/%3E%3Cstop offset='50%25' stop-color='%23dc2743'/%3E%3Cstop offset='100%25' stop-color='%23bc1888'/%3E%3C/linearGradient%3E%3C/defs%3E%3Crect width='24' height='24' rx='6' fill='url(%23ig)'/%3E%3Crect x='4.5' y='4.5' width='15' height='15' rx='4.2' fill='none' stroke='%23fff' stroke-width='1.8'/%3E%3Ccircle cx='12' cy='12' r='3.6' fill='none' stroke='%23fff' stroke-width='1.8'/%3E%3Ccircle cx='16.3' cy='7.7' r='1.1' fill='%23fff'/%3E%3C/svg%3E";
+  }
+  if (platform === 'facebook') {
+    return "data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Crect width='24' height='24' rx='6' fill='%231877F2'/%3E%3Cpath fill='%23ffffff' d='M15.1 12.9h-2.1v7.1h-3v-7.1H8.2v-2.6H10V8.6c0-2.1 1.2-3.3 3.2-3.3.9 0 1.9.16 1.9.16v2.1h-1.1c-1 0-1.3.63-1.3 1.28v1.46h2.3l-.37 2.6z'/%3E%3C/svg%3E";
   }
   if (platform === 'tiktok') {
     return "data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Crect width='24' height='24' rx='6' fill='%2309090b'/%3E%3Cpath fill='%2325f4ee' d='M16.6 7.8a3.6 3.6 0 0 1-2.8-3.1V4.2h-2.5v9.9a2.1 2.1 0 1 1-1.5-2v-2.5a4.6 4.6 0 1 0 4 4.5V9.2a5.9 5.9 0 0 0 3.4 1.1V7.9l-.6-.1z'/%3E%3Cpath fill='%23fe2c55' d='M17.2 8.3a3.6 3.6 0 0 1-2.8-3.1V4.7h-2v9.9a2.1 2.1 0 1 1-1.8-2.1V10a4.6 4.6 0 1 0 4.3 4.6V9.7a5.9 5.9 0 0 0 3.4 1.1V8.4l-1.1-.1z' opacity='.85'/%3E%3C/svg%3E";
@@ -650,11 +656,12 @@ export function getSiteFaviconInfo(item) {
   if (!domain) {
     if (platform === 'x') domain = 'x.com';
     else if (platform === 'instagram') domain = 'instagram.com';
+    else if (platform === 'facebook') domain = 'facebook.com';
     else if (platform === 'tiktok') domain = 'tiktok.com';
     else if (platform === 'youtube') domain = 'youtube.com';
   }
   const fallback = getSiteFaviconFallbackDataUri(platform);
-  const isBuiltInBrand = platform === 'x' || platform === 'instagram' || platform === 'tiktok' || platform === 'youtube';
+  const isBuiltInBrand = platform === 'x' || platform === 'instagram' || platform === 'facebook' || platform === 'tiktok' || platform === 'youtube';
   const isCdnOrStreamHost = /^(srv\d+|cdn\d*|edge\d*|stream\d*|media\d*|static\d*|vid\d*|hls\d*)\./i.test(domain) || String(item?.id || '').startsWith('ws_');
   const src = (!isBuiltInBrand && !isCdnOrStreamHost && domain)
     ? `https://${domain}/favicon.ico`
@@ -694,6 +701,9 @@ export function getPlatformBadgeHtml(item) {
   } else if (platform === 'instagram') {
     bg = 'linear-gradient(45deg, #f09433 0%, #e6683c 25%, #dc2743 50%, #cc2366 75%, #bc1888 100%)';
     label = 'Instagram';
+  } else if (platform === 'facebook') {
+    bg = '#1877F2';
+    label = 'Facebook';
   } else if (platform === 'iptv') {
     bg = 'linear-gradient(135deg, #0284c7, #4f46e5)';
     label = 'IPTV';

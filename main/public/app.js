@@ -4095,6 +4095,14 @@ window.updateInlinePlayerMetadata = function(videoObj) {
           if (typeof window.openExternalWebUrl === 'function') window.openExternalWebUrl(targetUrl);
           else window.open(targetUrl, '_blank', 'noopener,noreferrer');
         };
+      } else if (currentPlatform === 'facebook') {
+        btnTitle = isEn ? 'Open on Facebook' : "Facebook'ta Aç";
+        btnSvg = (typeof getPlatformSvgIcon === 'function') ? getPlatformSvgIcon('facebook', 16) : btnSvg;
+        const targetUrl = targetWebUrl || 'https://www.facebook.com/';
+        btnAction = () => {
+          if (typeof window.openExternalWebUrl === 'function') window.openExternalWebUrl(targetUrl);
+          else window.open(targetUrl, '_blank', 'noopener,noreferrer');
+        };
       } else if (!isPlatformYouTube) {
         btnTitle = isEn ? 'Open in Browser' : "Kaynağı Aç";
         btnSvg = (typeof getPlatformSvgIcon === 'function') ? getPlatformSvgIcon(currentPlatform, 16) : btnSvg;
@@ -7794,6 +7802,7 @@ function populateChannelFilters(db) {
         { id: 'youtube', name: 'YouTube' },
         { id: 'x', name: 'Twitter / X' },
         { id: 'instagram', name: 'Instagram' },
+        { id: 'facebook', name: 'Facebook' },
         { id: 'tiktok', name: 'TikTok' },
         { id: 'iptv', name: 'IPTV' }
       ];
