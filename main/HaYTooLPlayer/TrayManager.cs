@@ -1284,6 +1284,7 @@ namespace HaYTooLPlayer
                 case "headless":
                 case "silent-cookie-refresh":
                 case "refresh_cookies":
+                case "auto_youtube_login":
                 case "logout":
                 case "tray-only":
                 case "minimized":

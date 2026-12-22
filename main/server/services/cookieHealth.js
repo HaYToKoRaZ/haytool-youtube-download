@@ -23,6 +23,32 @@ const AUTO_LOGIN_WINDOW_COOLDOWN_MS = 10 * 60 * 1000; // Otomatik oturum pencere
 let cookieHealthTimer = null;
 let lastCookieHealth = null; // { healthy: boolean, checkedAt: number } | null
 let lastAutoLoginWindowAt = 0;
+let _startupCookieCheckPromise = null;
+let _queueHooks = {
+  pauseForCookieRecovery: null,
+  resumeFromCookieRecovery: null
+};
+
+/**
+ * Türkçe Açıklama: İndirme kuyruğu duraklatma/devam kancalarını kaydeder (döngüsel import önler).
+ * @param {{ pauseForCookieRecovery?: Function, resumeFromCookieRecovery?: Function }} hooks
+ */
+export function registerCookieQueueHooks(hooks = {}) {
+  _queueHooks = { ..._queueHooks, ...hooks };
+}
+
+/**
+ * Türkçe Açıklama: Tepsideki mevcut Oyun Modu (Birleştirmeyi Ertele / deferMerge) açık mı?
+ * @returns {boolean}
+ */
+export function isGameModeActive() {
+  try {
+    const db = readDb();
+    return Boolean(db?.settings?.deferMerge);
+  } catch (e) {
+    return false;
+  }
+}
 
 /**
  * Türkçe Açıklama: Diskte daha önce oluşturulmuş bir cookies.txt dosyası olup olmadığını döner.
@@ -37,11 +63,13 @@ export function hasCookieFileOnDisk() {
 
 /**
  * Türkçe Açıklama: Oturum kırmızıya düştüğünde masaüstü uygulamasındaki izole YouTube oturum penceresini
- * odak çalmadan (ShowActivated=false) otomatik açar; Google oturumu geçerliyse çerezleri yenileyip kendiliğinden kapanır.
+ * tamamen görünmez (ekran dışı, görev çubuğunda görünmez, odak çalmaz) olarak açar.
+ * Oyun Modu açıkken yenileme yapmaz; indirmeleri 360p koruması için duraklatır.
  * @param {string} [reason='']
- * @returns {boolean} Pencere tetiklendiyse true
+ * @param {{ bypassCooldown?: boolean }} [opts={}]
+ * @returns {boolean} Görünmez pencere tetiklendiyse true
  */
-export function triggerAutoYouTubeLoginWindow(reason = '') {
+export function triggerAutoYouTubeLoginWindow(reason = '', opts = {}) {
   if (process.platform !== 'win32') return false;
   if (!hasCookieFileOnDisk()) return false;
 
@@ -52,8 +80,21 @@ export function triggerAutoYouTubeLoginWindow(reason = '') {
     }
   } catch (e) {}
 
+  const reasonSuffix = reason ? ` (${reason})` : '';
+
+  // Oyun Modu açıkken hiçbir arka plan tarayıcı/pencere açılmaz; indirmeler 360p koruması için duraklatılır
+  if (isGameModeActive()) {
+    try { _queueHooks.pauseForCookieRecovery?.('game_mode'); } catch (_) {}
+    addTerminalLog(`[Çerez Sağlık] Oyun Modu açıkken YouTube oturumu düştü${reasonSuffix}; yenileme ertelendi ve indirmeler 360p koruması için duraklatıldı. Oyun Modu kapanınca veya oturum yenilenince devam edecek.`, 'warning');
+    broadcast('status_log', {
+      message: 'Oyun Modu açıkken YouTube oturumu düştü — indirmeler duraklatıldı. Oyun bitince veya oturumu yenileyince devam edecek.',
+      type: 'warning'
+    });
+    return false;
+  }
+
   const now = Date.now();
-  if (now - lastAutoLoginWindowAt < AUTO_LOGIN_WINDOW_COOLDOWN_MS) {
+  if (!opts.bypassCooldown && (now - lastAutoLoginWindowAt < AUTO_LOGIN_WINDOW_COOLDOWN_MS)) {
     return false;
   }
 
@@ -65,15 +106,15 @@ export function triggerAutoYouTubeLoginWindow(reason = '') {
   if (!targetExe) return false;
 
   lastAutoLoginWindowAt = now;
-  const reasonSuffix = reason ? ` (${reason})` : '';
-  addTerminalLog(`[Çerez Sağlık] YouTube oturumu düştü${reasonSuffix}; oturum yenileme penceresi otomatik açılıyor...`, 'warning');
+  try { _queueHooks.pauseForCookieRecovery?.('cookie_refresh'); } catch (_) {}
+  addTerminalLog(`[Çerez Sağlık] YouTube oturumu düştü${reasonSuffix}; görünmez arka plan çerez yenileme başlatılıyor (ekrana pencere çıkmaz)...`, 'warning');
   broadcast('status_log', {
-    message: 'YouTube oturumu düştü — oturum yenileme penceresi otomatik açılıyor...',
+    message: 'YouTube oturumu düştü — arka planda görünmez çerez yenileme başlatıldı...',
     type: 'info'
   });
 
   try {
-    execFile(targetExe, ['AUTO_YOUTUBE_LOGIN'], { windowsHide: false }, () => {});
+    execFile(targetExe, ['AUTO_YOUTUBE_LOGIN'], { windowsHide: true }, () => {});
     return true;
   } catch (e) {
     return false;
@@ -90,9 +131,10 @@ export function getLastCookieHealth() {
 
 /**
  * Türkçe Açıklama: Sağlık sonucunu saklar, arayüzdeki topbar çerez rozetini SSE ile günceller;
- * oturum düşmüşse ve autoOpen istenmişse otomatik oturum yenileme penceresini tetikler.
+ * oturum düzeldiyse çerez nedeniyle duraklatılan kuyruğu devam ettirir,
+ * oturum düşmüşse ve autoOpen istenmişse görünmez oturum yenilemeyi tetikler.
  * @param {boolean} healthy
- * @param {{autoOpen?: boolean, reason?: string}} [options={}]
+ * @param {{autoOpen?: boolean, bypassCooldown?: boolean, pauseDownloads?: boolean, reason?: string}} [options={}]
  */
 export function publishCookieHealth(healthy, options = {}) {
   if (healthy) {
@@ -101,9 +143,105 @@ export function publishCookieHealth(healthy, options = {}) {
   lastCookieHealth = { healthy, checkedAt: Date.now() };
   try { broadcast('cookie_status', lastCookieHealth); } catch (e) {}
 
-  if (!healthy && options && options.autoOpen) {
-    triggerAutoYouTubeLoginWindow(options.reason || '');
+  if (healthy) {
+    try { _queueHooks.resumeFromCookieRecovery?.(); } catch (_) {}
+    return;
   }
+
+  if (options.pauseDownloads !== false && hasCookieFileOnDisk()) {
+    try {
+      _queueHooks.pauseForCookieRecovery?.(isGameModeActive() ? 'game_mode' : 'cookie_dropped');
+    } catch (_) {}
+  }
+
+  if (options && options.autoOpen) {
+    triggerAutoYouTubeLoginWindow(options.reason || '', { bypassCooldown: !!options.bypassCooldown });
+  }
+}
+
+/**
+ * Türkçe Açıklama: Oyun Modu kapatıldığında çağrılır; oturum kırmızıdaysa görünmez yenilemeyi başlatır.
+ */
+export function handleGameModeDisabled() {
+  if (!hasCookieFileOnDisk()) return;
+  if (lastCookieHealth && lastCookieHealth.healthy === false) {
+    lastAutoLoginWindowAt = 0;
+    addTerminalLog('[Çerez Sağlık] Oyun Modu kapatıldı; bekleyen YouTube oturum yenilemesi başlatılıyor...', 'info');
+    runCookieHealthCheck().catch(() => {});
+  }
+}
+
+/**
+ * Türkçe Açıklama: Kullanıcı/geliştirici testi için çerezi düşmüş varsayarak görünmez yenileme akışını anında sınar.
+ */
+export function simulateCookieDropForTest() {
+  if (!hasCookieFileOnDisk()) {
+    return { ok: false, message: '[Çerez Test] Diskte cookies.txt yok; önce saat yanındaki simgeden YouTube oturumu açın.' };
+  }
+  lastAutoLoginWindowAt = 0;
+  const gameMode = isGameModeActive();
+  addTerminalLog('[Çerez Test] Simülasyon başlatıldı: YouTube oturumu düşmüş varsayılıyor...', 'warning');
+  publishCookieHealth(false, { autoOpen: true, bypassCooldown: true, reason: 'cookietest simülasyonu' });
+  if (gameMode) {
+    return {
+      ok: true,
+      gameMode: true,
+      message: '[Çerez Test] Oyun Modu AÇIK olduğu için yenileme penceresi açılmadı ve indirmeler 360p korumasıyla duraklatıldı. Oyun Modunu kapatınca otomatik yenilenip devam edecek.'
+    };
+  }
+  return {
+    ok: true,
+    gameMode: false,
+    message: '[Çerez Test] Görünmez oturum yenileme tetiklendi (ekrana pencere çıkmaz). 5-15 sn içinde wv2_debug.log ve üst bar rozetinde sonucu görebilirsiniz.'
+  };
+}
+
+/**
+ * Türkçe Açıklama: Sunucu açılışında bekleyen indirmeler başlamadan önce çerez sağlığını doğrular;
+ * çerez düşmüşse görünmez yenilemenin bitmesini (en fazla timeoutMs) bekler ki videolar 360p inmesin.
+ * @param {number} [timeoutMs=12000]
+ * @returns {Promise<'healthy'|'recovered'|'paused_game_mode'|'paused_needs_login'|'no_cookies'|'network_error'>}
+ */
+export async function waitForStartupCookieCheck(timeoutMs = 12000) {
+  if (!hasCookieFileOnDisk()) return 'no_cookies';
+  if (_startupCookieCheckPromise) return _startupCookieCheckPromise;
+
+  _startupCookieCheckPromise = (async () => {
+    try {
+      const state = await checkYouTubeSessionHealth();
+      if (state === 'healthy') {
+        publishCookieHealth(true);
+        return 'healthy';
+      }
+      if (state === 'network_error' || state === 'no_cookies') {
+        return state;
+      }
+
+      // Oturum gerçekten düşmüş: 360p koruması için kuyruğu duraklat ve (Oyun Modu kapalıysa) görünmez yenilemeyi bekle
+      publishCookieHealth(false, { autoOpen: true, reason: 'açılış 360p koruması' });
+      if (isGameModeActive()) {
+        return 'paused_game_mode';
+      }
+
+      const deadline = Date.now() + Math.max(3000, timeoutMs);
+      while (Date.now() < deadline) {
+        await new Promise(r => setTimeout(r, 500));
+        if (lastCookieHealth && lastCookieHealth.healthy === true) {
+          addTerminalLog('[Çerez Sağlık] Açılışta görünmez oturum yenileme tamamlandı; kuyruk yüksek kalitede başlatılıyor.', 'success');
+          return 'recovered';
+        }
+      }
+
+      addTerminalLog('[Çerez Sağlık] Açılışta oturum doğrulanamadı; videoların 360p inmemesi için kuyruk bekletiliyor. Tepsi simgesinden oturum açtığınızda otomatik devam edecek.', 'warning');
+      return 'paused_needs_login';
+    } catch (e) {
+      return 'network_error';
+    } finally {
+      _startupCookieCheckPromise = null;
+    }
+  })();
+
+  return _startupCookieCheckPromise;
 }
 
 /**

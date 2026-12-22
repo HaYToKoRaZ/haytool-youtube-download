@@ -103,8 +103,14 @@
         <div class="queue-layout">
           <!-- Aktif İndirme Detaylı Kartı -->
           <div class="card card-hero" style="min-height: 250px; padding: 25px; display:flex; flex-direction:column; justify-content:center;">
-            <div class="card-header" style="margin-bottom: 15px;">
-              <span class="badge badge-pulse" id="queue-active-badge">Aktif İndirme</span>
+            <div class="card-header" style="margin-bottom: 15px; display:flex; justify-content:space-between; align-items:center; gap:10px; flex-wrap:wrap;">
+              <div style="display:flex; align-items:center; gap:10px; flex-wrap:wrap;">
+                <span class="badge badge-pulse" id="queue-active-badge">Aktif İndirme</span>
+                <button type="button" id="queue-top-24h-summary-btn" onclick="document.getElementById('queue-completed-list')?.closest('.queue-split-card')?.scrollIntoView({ behavior: 'smooth', block: 'start' })" style="display:none; align-items:center; gap:6px; padding:4px 10px; border-radius:999px; font-size:0.76rem; font-weight:600; background:rgba(16,185,129,0.14); color:#10b981; border:1px solid rgba(16,185,129,0.3); cursor:pointer;" title="Son 24 saatte tamamlanan videolara git">
+                  <i data-lucide="check-circle-2" style="width:13px; height:13px;"></i>
+                  <span id="queue-top-24h-summary-text">Son 24 saat: 0</span>
+                </button>
+              </div>
               <span class="speed-indicator" id="active-speed">0 MB/s</span>
             </div>
             
@@ -214,6 +220,7 @@
                   <i data-lucide="check-circle-2" style="width: 18px; height: 18px; color: #10b981;"></i>
                   <span id="queue-completed-title">Son İndirilen Videolar</span> (<span id="queue-completed-count">0</span>)
                 </h3>
+                <span id="queue-completed-24h-badge" style="display:none; font-size:0.74rem; font-weight:600; padding:2px 8px; border-radius:999px; background:rgba(16,185,129,0.14); color:#10b981; border:1px solid rgba(16,185,129,0.28);"></span>
               </div>
               <div class="queue-list" id="queue-completed-list" style="flex:1; display:flex; flex-direction:column; gap:8px;">
                 <div class="text-center text-muted" id="queue-completed-list-empty" style="padding: 30px 0; font-size: 0.85rem;">Henüz tamamlanan indirme yok.</div>

@@ -1154,6 +1154,66 @@ document.addEventListener('click', (e) => {
     if (panel) panel.classList.remove('open');
   }
 });
+// Video izlerken özelleştirilebilir oynatıcı aksiyon kısayolları (Delete, Shift+R, I, X, N, D, W, A, Y, O, V, B)
+// ve Silme onay penceresinde Enter / Esc desteği (capture fazı: Plyr / masaüstü / 4141 web tam uyum)
+const INLINE_PLAYER_BUTTON_SHORTCUTS = [
+  { shortcutId: 'player_delete_video', btnId: 'inline-btn-delete' },
+  { shortcutId: 'player_redownload_video', btnId: 'inline-btn-redownload' },
+  { shortcutId: 'player_mini_player', btnId: 'inline-btn-switch-mini' },
+  { shortcutId: 'player_close', btnId: 'inline-btn-close' },
+  { shortcutId: 'player_autoplay_toggle', btnId: 'inline-btn-autoplay-toggle' },
+  { shortcutId: 'player_toggle_description', btnId: 'inline-btn-description' },
+  { shortcutId: 'player_toggle_comments', btnId: 'inline-btn-comments' },
+  { shortcutId: 'player_ai_summary', btnId: 'inline-btn-summary' },
+  { shortcutId: 'player_open_youtube', btnId: 'inline-btn-youtube' },
+  { shortcutId: 'player_open_folder', btnId: 'inline-btn-folder' },
+  { shortcutId: 'player_open_system', btnId: 'inline-btn-system' },
+  { shortcutId: 'player_sync_watchtime', btnId: 'inline-btn-sync-watchtime' }
+];
+
+window.addEventListener('keydown', (e) => {
+  if (window.isCapturingShortcut) return;
+
+  const delModalEl = document.getElementById('delete-modal');
+  const isDeleteModalOpen = !!(delModalEl && !delModalEl.classList.contains('hidden'));
+  if (isDeleteModalOpen) {
+    if (e.key === 'Enter' && !e.repeat && !e.ctrlKey && !e.altKey && !e.metaKey) {
+      e.preventDefault();
+      e.stopPropagation();
+      const okBtn = document.getElementById('confirm-delete-btn');
+      if (okBtn && !okBtn.disabled) okBtn.click();
+      return;
+    }
+    if (e.key === 'Escape') {
+      e.preventDefault();
+      e.stopPropagation();
+      if (typeof hideDeleteModal === 'function') hideDeleteModal();
+      return;
+    }
+  }
+
+  if (e.repeat) return;
+  const activeEl = document.activeElement;
+  const isTyping = activeEl && (activeEl.tagName === 'INPUT' || activeEl.tagName === 'TEXTAREA' || activeEl.tagName === 'SELECT' || activeEl.isContentEditable);
+  const anyModalOpen = !!document.querySelector('.modal:not(.hidden)');
+  const inlineContainer = document.getElementById('downloaded-inline-player-container');
+  const isInlineOpen = !!(inlineContainer && !inlineContainer.classList.contains('hidden') && inlineContainer.offsetParent !== null);
+
+  if (!isTyping && !anyModalOpen && isInlineOpen && typeof matchesShortcut === 'function') {
+    for (const entry of INLINE_PLAYER_BUTTON_SHORTCUTS) {
+      if (matchesShortcut(e, entry.shortcutId)) {
+        const btn = document.getElementById(entry.btnId);
+        if (btn && !btn.disabled && btn.offsetParent !== null) {
+          e.preventDefault();
+          e.stopPropagation();
+          btn.click();
+          return;
+        }
+      }
+    }
+  }
+}, true);
+
 document.addEventListener('keydown', (e) => {
   if (window.isCapturingShortcut) return;
   if (e.key === 'Escape') {
@@ -1675,14 +1735,41 @@ function updateUI(db) {
       const t = translations[lang] || translations.tr;
       const viewMode = (db.settings && db.settings.queueViewMode) || localStorage.getItem('haytool_queue_view_mode') || 'table';
 
-      // --- SOL: Son İndirilen Videolar (Son 20) ---
-      const completedVideos = db.history
-        .filter(h => h.status === 'completed' && h.manualDownloader !== true && h.hidden !== true)
-        .sort((a, b) => new Date(b.downloadedAt || 0).getTime() - new Date(a.downloadedAt || 0).getTime())
-        .slice(0, 20);
+      // --- SOL: Son İndirilen Videolar (Son 24 Saat + En Son Bitenler Üstte) ---
+      const nowMs = Date.now();
+      const last24hCutoff = nowMs - (24 * 60 * 60 * 1000);
+      const getCompletedStamp = (h) => new Date(h.completedAt || h.downloadedAt || 0).getTime() || 0;
+      const allCompletedSorted = db.history
+        .filter(h => h.status === 'completed' && h.hidden !== true && !(h.isFakap === true || String(h.id || '').startsWith('fakap_')))
+        .sort((a, b) => getCompletedStamp(b) - getCompletedStamp(a));
+
+      const completedLast24h = allCompletedSorted.filter(h => getCompletedStamp(h) >= last24hCutoff);
+      const completedVideos = completedLast24h.length >= 20
+        ? completedLast24h.slice(0, 40)
+        : allCompletedSorted.slice(0, 20);
 
       if (completedCountEl) {
         completedCountEl.textContent = completedVideos.length;
+      }
+      const badge24hEl = document.getElementById('queue-completed-24h-badge');
+      const top24hBtn = document.getElementById('queue-top-24h-summary-btn');
+      const top24hText = document.getElementById('queue-top-24h-summary-text');
+      const lbl24 = t.queue_completed_24h_label || (isEn ? 'Last 24h' : 'Son 24 saat');
+      if (badge24hEl) {
+        if (completedLast24h.length > 0) {
+          badge24hEl.textContent = `${lbl24}: ${completedLast24h.length}`;
+          badge24hEl.style.display = 'inline-flex';
+        } else {
+          badge24hEl.style.display = 'none';
+        }
+      }
+      if (top24hBtn && top24hText) {
+        if (completedLast24h.length > 0) {
+          top24hText.textContent = `${lbl24}: ${completedLast24h.length}`;
+          top24hBtn.style.display = 'inline-flex';
+        } else {
+          top24hBtn.style.display = 'none';
+        }
       }
 
       if (queueCompletedList) {
@@ -1713,7 +1800,21 @@ function updateUI(db) {
             const orderNoStr = `#${(idx + 1).toString().padStart(2, '0')}`;
             const durationStr = video.duration || '--:--';
             const sizeStr = video.fileSize || '-- MB';
-            const dateStr = formatDate(video.downloadedAt || video.publishedAt);
+            const rawStamp = video.completedAt || video.downloadedAt || video.publishedAt;
+            const dateStr = formatDate(rawStamp);
+            const timeOnlyStr = (() => {
+              const d = new Date(rawStamp || 0);
+              if (isNaN(d.getTime()) || d.getTime() === 0) return '';
+              return d.toLocaleTimeString(lang === 'en' ? 'en-GB' : 'tr-TR', { hour: '2-digit', minute: '2-digit' });
+            })();
+            const qualStr = video.actualQuality || '';
+            const isLowRes = /^(360p|240p|144p)$/i.test(qualStr);
+            const qualPillHtml = qualStr
+              ? `<span class="queue-meta-pill" title="Kalite" style="font-size:0.68rem; padding:1px 5px; font-weight:700; ${isLowRes ? 'background:rgba(245,158,11,0.16); color:#f59e0b; border-color:rgba(245,158,11,0.35);' : 'background:rgba(56,189,248,0.12); color:#38bdf8; border-color:rgba(56,189,248,0.28);'}">${escapeHtml(qualStr)}</span>`
+              : '';
+            const timePillHtml = timeOnlyStr
+              ? `<span class="queue-meta-pill queue-meta-pill-date" title="${escapeHtml(dateStr)}" style="font-size:0.68rem; padding:1px 5px;">${timeOnlyStr}</span>`
+              : '';
 
             if (viewMode === 'table') {
               item.className = 'queue-table-row split-table-row completed-row queue-item-completed';
@@ -1738,6 +1839,7 @@ function updateUI(db) {
                 </div>
                 <div>
                   <div style="display:flex; align-items:center; gap:4px; flex-wrap:wrap;">
+                    ${qualPillHtml}
                     <span class="queue-meta-pill queue-meta-pill-duration" title="${t.queue_col_duration || 'Süre'}" style="font-size:0.68rem; padding:1px 5px;">
                       <i data-lucide="clock" style="width:8px; height:8px;"></i>
                       <span>${durationStr}</span>
@@ -1746,6 +1848,7 @@ function updateUI(db) {
                       <i data-lucide="hard-drive" style="width:8px; height:8px;"></i>
                       <span>${sizeStr}</span>
                     </span>
+                    ${timePillHtml}
                   </div>
                 </div>
                 <div style="display:flex; align-items:center; justify-content:flex-end; gap:4px;">
@@ -1778,6 +1881,7 @@ function updateUI(db) {
                     ${escapeHtml(video.title)}
                   </div>
                   <div style="display:flex; align-items:center; gap:4px; flex-wrap:wrap;">
+                    ${qualPillHtml}
                     <span class="queue-meta-pill queue-meta-pill-channel" title="${escapeHtml(video.channelName || '')}">
                       <i data-lucide="tv" style="width:9px; height:9px;"></i>
                       <span>${escapeHtml(video.channelName || '')}</span>
@@ -1792,7 +1896,7 @@ function updateUI(db) {
                     </span>
                     <span class="queue-meta-pill queue-meta-pill-date" title="${t.queue_col_downloaded_at || 'İndirilme Zamanı'}">
                       <i data-lucide="calendar" style="width:9px; height:9px;"></i>
-                      <span>${dateStr}</span>
+                      <span>${timeOnlyStr ? `${dateStr} · ${timeOnlyStr}` : dateStr}</span>
                     </span>
                   </div>
                 </div>
@@ -5659,6 +5763,9 @@ function showDeleteModal(id) {
   }
 
   modal.classList.remove('hidden');
+  setTimeout(() => {
+    try { (confirmDeleteBtn || document.getElementById('confirm-delete-btn'))?.focus(); } catch {}
+  }, 30);
 }
 window.showDeleteModal = showDeleteModal;
 

@@ -123,6 +123,90 @@ export const SHORTCUT_DEFINITIONS = [
     fallbackLabel: 'Videonun Sonuna Git',
     defaultBinding: { code: 'End', key: 'End', shiftKey: false, ctrlKey: false, altKey: false, numpad: false, label: 'End' }
   },
+  {
+    id: 'player_delete_video',
+    group: 'player',
+    labelKey: 'shortcut_delete_video',
+    fallbackLabel: 'Videoyu Sil (Onay: Enter / İptal: Esc)',
+    defaultBinding: { code: 'Delete', key: 'Delete', shiftKey: false, ctrlKey: false, altKey: false, numpad: false, label: 'Delete' }
+  },
+  {
+    id: 'player_redownload_video',
+    group: 'player',
+    labelKey: 'shortcut_redownload_video',
+    fallbackLabel: 'Videoyu Tekrar İndir',
+    defaultBinding: { code: 'KeyR', key: 'r', shiftKey: true, ctrlKey: false, altKey: false, numpad: false, label: 'Shift + R' }
+  },
+  {
+    id: 'player_mini_player',
+    group: 'player',
+    labelKey: 'shortcut_mini_player',
+    fallbackLabel: 'Küçük Ekrana Geç (Mini Oynatıcı)',
+    defaultBinding: { code: 'KeyI', key: 'i', shiftKey: false, ctrlKey: false, altKey: false, numpad: false, label: 'I' }
+  },
+  {
+    id: 'player_close',
+    group: 'player',
+    labelKey: 'shortcut_player_close',
+    fallbackLabel: 'Oynatıcıyı Kapat',
+    defaultBinding: { code: 'KeyX', key: 'x', shiftKey: false, ctrlKey: false, altKey: false, numpad: false, label: 'X' }
+  },
+  {
+    id: 'player_autoplay_toggle',
+    group: 'player',
+    labelKey: 'shortcut_autoplay_toggle',
+    fallbackLabel: 'Otomatik Geçiş (Autoplay) Aç / Kapat',
+    defaultBinding: { code: 'KeyN', key: 'n', shiftKey: false, ctrlKey: false, altKey: false, numpad: false, label: 'N' }
+  },
+  {
+    id: 'player_toggle_description',
+    group: 'player',
+    labelKey: 'shortcut_toggle_description',
+    fallbackLabel: 'Açıklamayı Göster / Gizle',
+    defaultBinding: { code: 'KeyD', key: 'd', shiftKey: false, ctrlKey: false, altKey: false, numpad: false, label: 'D' }
+  },
+  {
+    id: 'player_toggle_comments',
+    group: 'player',
+    labelKey: 'shortcut_toggle_comments',
+    fallbackLabel: 'Yorumları Göster / Gizle',
+    defaultBinding: { code: 'KeyW', key: 'w', shiftKey: false, ctrlKey: false, altKey: false, numpad: false, label: 'W' }
+  },
+  {
+    id: 'player_ai_summary',
+    group: 'player',
+    labelKey: 'shortcut_ai_summary',
+    fallbackLabel: 'Yapay Zekâ ile Özet Çıkar',
+    defaultBinding: { code: 'KeyA', key: 'a', shiftKey: false, ctrlKey: false, altKey: false, numpad: false, label: 'A' }
+  },
+  {
+    id: 'player_open_youtube',
+    group: 'player',
+    labelKey: 'shortcut_open_youtube',
+    fallbackLabel: "YouTube'da Aç",
+    defaultBinding: { code: 'KeyY', key: 'y', shiftKey: false, ctrlKey: false, altKey: false, numpad: false, label: 'Y' }
+  },
+  {
+    id: 'player_open_folder',
+    group: 'player',
+    labelKey: 'shortcut_open_folder',
+    fallbackLabel: 'Video Konumunu Aç (Klasör)',
+    defaultBinding: { code: 'KeyO', key: 'o', shiftKey: false, ctrlKey: false, altKey: false, numpad: false, label: 'O' }
+  },
+  {
+    id: 'player_open_system',
+    group: 'player',
+    labelKey: 'shortcut_open_system',
+    fallbackLabel: 'Sistem Oynatıcısında Aç',
+    defaultBinding: { code: 'KeyV', key: 'v', shiftKey: false, ctrlKey: false, altKey: false, numpad: false, label: 'V' }
+  },
+  {
+    id: 'player_sync_watchtime',
+    group: 'player',
+    labelKey: 'shortcut_sync_watchtime',
+    fallbackLabel: "Kaldığım Yeri YouTube'a Eşitle",
+    defaultBinding: { code: 'KeyB', key: 'b', shiftKey: false, ctrlKey: false, altKey: false, numpad: false, label: 'B' }
+  },
 
   // 2. IPTV & Canlı TV
   {

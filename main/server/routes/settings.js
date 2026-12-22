@@ -203,11 +203,20 @@ router.get('/youtube-auth-status', localhostOnly, async (req, res) => {
   // eski kırmızı bayrağı kullanmak yerine anında hafif HTTP doğrulaması yapıp SSE ile tüm arayüzü yeşile çevir!
   let verified = null;
   const forceVerify = req.query && req.query.verify === '1';
+  const autoFailed = req.query && req.query.auto_failed === '1';
   try {
     const { getLastCookieHealth, checkYouTubeSessionHealth, publishCookieHealth } = await import('../services/cookieHealth.js');
     let last = getLastCookieHealth();
 
-    if (hasValidCookies && (forceVerify || !last || newestCookieMtimeMs > last.checkedAt)) {
+    if (autoFailed) {
+      publishCookieHealth(false, { autoOpen: false, reason: 'görünmez yenileme başarısız' });
+      addTerminalLog('[Çerez Sağlık] Görünmez oturum yenileme tamamlanamadı (Google hesabından çıkış yapılmış). Uygun olduğunuzda saat yanındaki simgeden "YouTube Oturum Aç" seçin; o zamana kadar indirmeler 360p koruması için bekletiliyor.', 'warning');
+      broadcast('status_log', {
+        message: 'YouTube oturumu yenilenemedi (elle giriş gerekli). İndirmeler 360p koruması için duraklatıldı.',
+        type: 'warning'
+      });
+      last = getLastCookieHealth();
+    } else if (hasValidCookies && (forceVerify || !last || newestCookieMtimeMs > last.checkedAt)) {
       const state = await checkYouTubeSessionHealth();
       if (state === 'healthy') {
         publishCookieHealth(true);
@@ -888,6 +897,7 @@ router.post('/settings', localhostOnly, async (req, res) => {
 
   if (prevDeferMerge && !db.settings.deferMerge) {
     setTimeout(() => mergeQueue.startAllAutoIfIdle(), 100);
+    import('../services/cookieHealth.js').then(({ handleGameModeDisabled }) => handleGameModeDisabled()).catch(() => {});
   }
 
   // Yalnızca indirme klasörü yolu fiziksel olarak değiştiğinde disk senkronizasyonu çalıştır
@@ -1522,6 +1532,7 @@ router.post('/settings/toggle-defer-merge', localhostOnly, async (req, res) => {
   let autoResult = { added: 0 };
   if (wasDefer && !db.settings.deferMerge) {
     autoResult = mergeQueue.startAllAutoIfIdle();
+    import('../services/cookieHealth.js').then(({ handleGameModeDisabled }) => handleGameModeDisabled()).catch(() => {});
   }
 
   res.json({

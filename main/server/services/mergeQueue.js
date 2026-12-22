@@ -629,6 +629,7 @@ class MergeQueue {
     const resolvedTitle = manifest?.title || item.title;
     updateHistoryItem(item.id, {
       status: 'completed',
+      completedAt: new Date().toISOString(),
       progress: 100,
       filePath: finalOutputPath,
       title: resolvedTitle,

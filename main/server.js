@@ -230,7 +230,7 @@ import {
   checkPendingLiveStreams
 } from './server/services/rss.js';
 import { addTerminalLog, broadcast, attachConsoleBridge } from './server/services/sse.js';
-import { startCookieHealthCheck, getLastCookieHealth } from './server/services/cookieHealth.js';
+import { startCookieHealthCheck, getLastCookieHealth, hasCookieFileOnDisk, waitForStartupCookieCheck, simulateCookieDropForTest } from './server/services/cookieHealth.js';
 import { startNetworkHealthCheck } from './server/services/networkHealth.js';
 import { startFakapService, cleanupExpired } from './server/services/fakapService.js';
 import { startMaintenanceService } from './server/services/maintenanceService.js';
@@ -310,9 +310,9 @@ app.use((req, res, next) => {
   next();
 });
 
-// JS ve CSS dosyaları için her zaman en güncel sürümün yüklenmesini sağla (Önbellek kilidini kaldır)
+// JS, CSS ve HTML parçaları için her zaman en güncel sürümün yüklenmesini sağla (Önbellek kilidini kaldır)
 app.use((req, res, next) => {
-  if (req.path === '/app.js' || req.path.endsWith('.js') || req.path.endsWith('.css')) {
+  if (req.path === '/app.js' || req.path.endsWith('.js') || req.path.endsWith('.css') || req.path.endsWith('.html')) {
     res.setHeader('Cache-Control', 'no-cache, must-revalidate');
   }
   next();
@@ -1237,6 +1237,9 @@ async function executeCliCommand(rawLine) {
       console.error(errMsg);
       return { ok: false, message: errMsg };
     }
+  } else if (command === 'cookietest' || command === 'test-cookie-refresh') {
+    const res = simulateCookieDropForTest();
+    return reply(res.message, res.ok ? 'warning' : 'error');
   } else if (command === 'clear') {
     console.clear();
     return { ok: true, message: '' };
@@ -1386,8 +1389,8 @@ if (process.argv.length <= 2) {
       resolveMissingDurations();
     }, 6000);
 
-    // Başlangıçta kuyruğa bekleyen/yarım kalan indirmeleri ekle
-    setTimeout(() => {
+    // Başlangıçta kuyruğa bekleyen/yarım kalan indirmeleri ekle (önce çerez 360p koruması çalışır)
+    setTimeout(async () => {
       const currentDb = readDb();
       let queuedCount = 0;
       let healedCount = 0;
@@ -1425,34 +1428,44 @@ if (process.argv.length <= 2) {
         }
       }
 
+      const waitingItems = currentDb.history.filter(item => item.status === 'waiting');
+      const hasWaitingYouTube = waitingItems.some(item => {
+        const u = resolveItemDownloadUrl(item);
+        return u && (u.includes('youtube.com') || u.includes('youtu.be'));
+      });
+
+      // Sabah açılışta bekleyen YouTube videoları varsa önce çerez sağlığını doğrula (360p kalite düşüşü koruması)
+      if (hasWaitingYouTube && hasCookieFileOnDisk()) {
+        addTerminalLog('[Sistem] Açılış kuyruğu başlatılmadan önce YouTube çerez sağlığı doğrulanıyor (360p koruması)...', 'info');
+        await waitForStartupCookieCheck(12000);
+      }
+
       if (!currentDb.settings?.deferMerge) {
         setTimeout(() => mergeQueue.startAllAutoIfIdle(), 2000);
       }
 
-      currentDb.history.forEach(item => {
-        if (item.status === 'waiting') {
-          const targetUrl = resolveItemDownloadUrl(item);
-          if (targetUrl) {
-            downloadQueue.add({
-              id: item.id,
-              originalId: item.originalId || item.id,
-              title: item.title,
-              channelId: item.channelId,
-              channelName: item.channelName,
-              url: targetUrl,
-              webUrl: item.webUrl || (targetUrl.startsWith('http') ? targetUrl : ''),
-              platform: item.platform,
-              publishedAt: item.publishedAt || '',
-              isStandalone: item.isStandalone || String(item.id).startsWith('ext_'),
-              skipChannelFolder: item.skipChannelFolder === true,
-              customFormat: item.customFormat,
-              audioBitrate: item.audioBitrate,
-              duration: item.duration || '',
-              thumbnail: item.thumbnail || '',
-              _preservePartFiles: true
-            });
-            queuedCount++;
-          }
+      waitingItems.forEach(item => {
+        const targetUrl = resolveItemDownloadUrl(item);
+        if (targetUrl) {
+          downloadQueue.add({
+            id: item.id,
+            originalId: item.originalId || item.id,
+            title: item.title,
+            channelId: item.channelId,
+            channelName: item.channelName,
+            url: targetUrl,
+            webUrl: item.webUrl || (targetUrl.startsWith('http') ? targetUrl : ''),
+            platform: item.platform,
+            publishedAt: item.publishedAt || '',
+            isStandalone: item.isStandalone || String(item.id).startsWith('ext_'),
+            skipChannelFolder: item.skipChannelFolder === true,
+            customFormat: item.customFormat,
+            audioBitrate: item.audioBitrate,
+            duration: item.duration || '',
+            thumbnail: item.thumbnail || '',
+            _preservePartFiles: true
+          });
+          queuedCount++;
         }
       });
       if (queuedCount > 0) {

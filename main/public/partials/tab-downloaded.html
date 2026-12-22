@@ -24,19 +24,19 @@
 
               <!-- 2. Satır: Aksiyon Butonları -->
               <div class="inline-player-actions">
-                <button class="btn btn-secondary btn-sm" id="inline-btn-youtube" title="YouTube'da Aç" aria-label="YouTube'da Aç" style="width: 32px; height: 32px; display: inline-flex; align-items: center; justify-content: center; padding: 0;">
+                <button class="btn btn-secondary btn-sm" id="inline-btn-youtube" title="YouTube'da Aç (Y)" aria-label="YouTube'da Aç" style="width: 32px; height: 32px; display: inline-flex; align-items: center; justify-content: center; padding: 0;">
                   <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" width="16" height="16" style="fill:#ff0000; display:inline-block; vertical-align:middle;"><path d="M23.498 6.163a3.003 3.003 0 0 0-2.11-2.11C19.517 3.545 12 3.545 12 3.545s-7.516 0-9.388.508a3.003 3.003 0 0 0-2.11 2.11C0 8.033 0 12 0 12s0 3.967.502 5.837a3.003 3.003 0 0 0 2.11 2.11c1.872.508 9.388.508 9.388.508s7.517 0 9.388-.508a3.003 3.003 0 0 0 2.11-2.11C24 15.967 24 12 24 12s0-3.967-.502-5.837zM9.545 15.568V8.432L15.818 12l-6.273 3.568z"/></svg>
                 </button>
-                <button class="btn btn-secondary btn-sm" id="inline-btn-system" title="Sistem Oynatıcısında Aç" aria-label="Sistem Oynatıcısında Aç" style="width: 32px; height: 32px; display: inline-flex; align-items: center; justify-content: center; padding: 0;">
+                <button class="btn btn-secondary btn-sm" id="inline-btn-system" title="Sistem Oynatıcısında Aç (V)" aria-label="Sistem Oynatıcısında Aç" style="width: 32px; height: 32px; display: inline-flex; align-items: center; justify-content: center; padding: 0;">
                   <i data-lucide="tv" style="width: 16px; height: 16px;"></i>
                 </button>
-                <button class="btn btn-secondary btn-sm" id="inline-btn-folder" title="Video Konumunu Aç" aria-label="Video Konumunu Aç" style="width: 32px; height: 32px; display: inline-flex; align-items: center; justify-content: center; padding: 0;">
+                <button class="btn btn-secondary btn-sm" id="inline-btn-folder" title="Video Konumunu Aç (O)" aria-label="Video Konumunu Aç" style="width: 32px; height: 32px; display: inline-flex; align-items: center; justify-content: center; padding: 0;">
                   <i data-lucide="folder-open" style="width: 16px; height: 16px;"></i>
                 </button>
-                <button class="btn btn-secondary btn-sm" id="inline-btn-description" title="Açıklamayı Göster" aria-label="Açıklamayı Göster" onclick="toggleDescriptionPanel()" style="width: 32px; height: 32px; display: none; align-items: center; justify-content: center; padding: 0;">
+                <button class="btn btn-secondary btn-sm" id="inline-btn-description" title="Açıklamayı Göster (D)" aria-label="Açıklamayı Göster" onclick="toggleDescriptionPanel()" style="width: 32px; height: 32px; display: none; align-items: center; justify-content: center; padding: 0;">
                   <i data-lucide="align-left" style="width: 16px; height: 16px;"></i>
                 </button>
-                <button class="btn btn-secondary btn-sm" id="inline-btn-comments" title="Yorumları Göster" aria-label="Yorumları Göster" onclick="toggleCommentsPanel()" style="width: 32px; height: 32px; display: inline-flex; align-items: center; justify-content: center; padding: 0;">
+                <button class="btn btn-secondary btn-sm" id="inline-btn-comments" title="Yorumları Göster (W)" aria-label="Yorumları Göster" onclick="toggleCommentsPanel()" style="width: 32px; height: 32px; display: inline-flex; align-items: center; justify-content: center; padding: 0;">
                   <i data-lucide="message-square" style="width: 16px; height: 16px;"></i>
                 </button>
                 <!-- Altyazı Çevir Butonu (Altyazıyı istenen dile çevirmek için) -->
@@ -50,7 +50,7 @@
                 </button>
 
                 <!-- Otomatik Geçiş (Autoplay) Aç/Kapat Butonu -->
-                <button class="btn btn-secondary btn-sm" id="inline-btn-autoplay-toggle" title="Sonraki Videoya Otomatik Geç" aria-label="Sonraki Videoya Otomatik Geç" style="width: 32px; height: 32px; display: inline-flex; align-items: center; justify-content: center; padding: 0; color: var(--text-muted); background: rgba(255, 255, 255, 0.03); border-color: var(--border-color);">
+                <button class="btn btn-secondary btn-sm" id="inline-btn-autoplay-toggle" title="Sonraki Videoya Otomatik Geç (N)" aria-label="Sonraki Videoya Otomatik Geç" style="width: 32px; height: 32px; display: inline-flex; align-items: center; justify-content: center; padding: 0; color: var(--text-muted); background: rgba(255, 255, 255, 0.03); border-color: var(--border-color);">
                   <i data-lucide="play-circle" style="width: 16px; height: 16px;"></i>
                 </button>
 
@@ -60,7 +60,7 @@
                 </button>
 
                 <!-- Kaldığım Yeri YouTube'a Eşitle Butonu -->
-                <button class="btn btn-secondary btn-sm" id="inline-btn-sync-watchtime" title="Kaldığım Yeri YouTube'a Eşitle" data-i18n-title="inline_btn_sync_watchtime" style="width: 32px; height: 32px; display: inline-flex; align-items: center; justify-content: center; padding: 0; color: var(--accent-primary); background: rgba(168, 85, 247, 0.08); border-color: rgba(168, 85, 247, 0.2);">
+                <button class="btn btn-secondary btn-sm" id="inline-btn-sync-watchtime" title="Kaldığım Yeri YouTube'a Eşitle (B)" data-i18n-title="inline_btn_sync_watchtime" style="width: 32px; height: 32px; display: inline-flex; align-items: center; justify-content: center; padding: 0; color: var(--accent-primary); background: rgba(168, 85, 247, 0.08); border-color: rgba(168, 85, 247, 0.2);">
                   <i data-lucide="bookmark-check" style="width: 16px; height: 16px;"></i>
                 </button>
 
@@ -95,7 +95,7 @@
                 </div>
 
                 <!-- Yapay Zekâ ile Özet Çıkar Butonu -->
-                <button class="btn btn-secondary btn-sm" id="inline-btn-summary" title="Yapay Zekâ ile Özet Çıkar" data-i18n-title="inline_btn_summary" onclick="toggleSummaryPanel()" style="width: 32px; height: 32px; display: inline-flex; align-items: center; justify-content: center; padding: 0; color: #a855f7; background: rgba(168, 85, 247, 0.1); border-color: rgba(168, 85, 247, 0.25);">
+                <button class="btn btn-secondary btn-sm" id="inline-btn-summary" title="Yapay Zekâ ile Özet Çıkar (A)" data-i18n-title="inline_btn_summary" onclick="toggleSummaryPanel()" style="width: 32px; height: 32px; display: inline-flex; align-items: center; justify-content: center; padding: 0; color: #a855f7; background: rgba(168, 85, 247, 0.1); border-color: rgba(168, 85, 247, 0.25);">
                   <i data-lucide="sparkles" style="width: 16px; height: 16px;"></i>
                 </button>
 
@@ -153,21 +153,21 @@
                 </select>
 
                 <!-- Tekrar İndir Butonu -->
-                <button class="btn btn-secondary btn-sm" id="inline-btn-redownload" title="Videoyu Sil ve Tekrar İndir" style="background: rgba(234, 179, 8, 0.1); border-color: rgba(234, 179, 8, 0.2); color: orange; font-weight: 600; height: 32px; display: inline-flex; align-items: center; gap: 4px;">
+                <button class="btn btn-secondary btn-sm" id="inline-btn-redownload" title="Videoyu Sil ve Tekrar İndir (Shift + R)" style="background: rgba(234, 179, 8, 0.1); border-color: rgba(234, 179, 8, 0.2); color: orange; font-weight: 600; height: 32px; display: inline-flex; align-items: center; gap: 4px;">
                   <i data-lucide="refresh-cw" style="width:14px; height:14px;"></i>
                   <span>Tekrar İndir</span>
                 </button>
 
-                <button class="btn btn-danger btn-sm" id="inline-btn-delete" title="Sil" aria-label="Sil">
+                <button class="btn btn-danger btn-sm" id="inline-btn-delete" title="Sil (Delete)" aria-label="Sil">
                   <i data-lucide="trash-2"></i>
                   <span>Sil</span>
                 </button>
                 <!-- Mini Oynatıcıya Geç Butonu -->
-                <button class="btn btn-secondary btn-sm" id="inline-btn-switch-mini" title="Küçük Ekrana Geç" aria-label="Küçük Ekrana Geç" style="background: rgba(99, 102, 241, 0.1); border-color: rgba(99, 102, 241, 0.25); color: #818cf8;">
+                <button class="btn btn-secondary btn-sm" id="inline-btn-switch-mini" title="Küçük Ekrana Geç (I)" aria-label="Küçük Ekrana Geç" style="background: rgba(99, 102, 241, 0.1); border-color: rgba(99, 102, 241, 0.25); color: #818cf8;">
                   <i data-lucide="picture-in-picture-2"></i>
                   <span>Küçük Ekran</span>
                 </button>
-                <button class="btn btn-secondary btn-sm" id="inline-btn-close" title="Kapat" aria-label="Kapat">
+                <button class="btn btn-secondary btn-sm" id="inline-btn-close" title="Kapat (X)" aria-label="Kapat">
                   <i data-lucide="x"></i>
                   <span>Kapat</span>
                 </button>

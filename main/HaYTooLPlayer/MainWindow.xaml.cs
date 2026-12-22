@@ -524,7 +524,13 @@ namespace HaYTooLPlayer
 
                             if (path == "AUTO_YOUTUBE_LOGIN")
                             {
-                                OpenYouTubeCookieWindow(null, isBackgroundStartup: false, isAutoRecovery: true);
+                                try
+                                {
+                                    string dbgPath = Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "wv2_debug.log");
+                                    File.AppendAllText(dbgPath, $"[{DateTime.Now}] [AutoCookie] AUTO_YOUTUBE_LOGIN alındı; görünmez oturum yenileme başlatılıyor.\n");
+                                }
+                                catch {}
+                                OpenYouTubeCookieWindow(null, isBackgroundStartup: true, isAutoRecovery: true);
                                 return;
                             }
 
@@ -1371,12 +1377,13 @@ namespace HaYTooLPlayer
                     WindowStartupLocation = isBackgroundStartup ? WindowStartupLocation.Manual : WindowStartupLocation.CenterScreen,
                     Width = isBackgroundStartup ? 1 : 620,
                     Height = isBackgroundStartup ? 1 : 650,
-                    Left = isBackgroundStartup ? -3000 : (SystemParameters.PrimaryScreenWidth - 620) / 2,
-                    Top = isBackgroundStartup ? -3000 : (SystemParameters.PrimaryScreenHeight - 650) / 2,
+                    Left = isBackgroundStartup ? -32000 : (SystemParameters.PrimaryScreenWidth - 620) / 2,
+                    Top = isBackgroundStartup ? -32000 : (SystemParameters.PrimaryScreenHeight - 650) / 2,
                     WindowStyle = isBackgroundStartup ? WindowStyle.None : WindowStyle.SingleBorderWindow,
                     ShowInTaskbar = !isBackgroundStartup,
                     Opacity = isBackgroundStartup ? 0 : 1,
                     ShowActivated = !isBackgroundStartup && !isAutoRecovery,
+                    Focusable = !isBackgroundStartup,
                     Background = new System.Windows.Media.SolidColorBrush(System.Windows.Media.Color.FromRgb(24, 24, 27)),
                     Topmost = false
                 };
@@ -1434,7 +1441,16 @@ namespace HaYTooLPlayer
                                         catch {}
 
                                         await SyncYouTubeCookiesToFileAsync(wv.CoreWebView2, overwriteExisting: true);
-                                        await System.Threading.Tasks.Task.Delay(1200);
+                                        if (isAutoRecovery)
+                                        {
+                                            try
+                                            {
+                                                string dbgPath = Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "wv2_debug.log");
+                                                File.AppendAllText(dbgPath, $"[{DateTime.Now}] [AutoCookie] Görünmez yenileme BAŞARILI: çerezler güncellendi, pencere kapatılıyor.\n");
+                                            }
+                                            catch {}
+                                        }
+                                        await System.Threading.Tasks.Task.Delay(isBackgroundStartup ? 300 : 1200);
                                         try { if (cookieWin.IsLoaded) cookieWin.Close(); } catch {}
                                     }
                                     else if (!isBackgroundStartup)
@@ -1463,12 +1479,29 @@ namespace HaYTooLPlayer
                     System.Threading.Tasks.Task.Run(async () =>
                     {
                         await System.Threading.Tasks.Task.Delay(15000);
-                        await this.Dispatcher.InvokeAsync(() =>
+                        await this.Dispatcher.InvokeAsync(async () =>
                         {
                             try
                             {
                                 if (cookieWin != null && cookieWin.IsLoaded && cookieWin.Opacity == 0)
                                 {
+                                    if (isAutoRecovery && !cookiesExportedAndClosing)
+                                    {
+                                        try
+                                        {
+                                            string dbgPath = Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "wv2_debug.log");
+                                            File.AppendAllText(dbgPath, $"[{DateTime.Now}] [AutoCookie] Görünmez yenileme 15 sn içinde oturuma ulaşamadı (manuel giriş gerekli); pencere sessizce kapatılıyor.\n");
+                                        }
+                                        catch {}
+                                        try
+                                        {
+                                            using (var http = new System.Net.Http.HttpClient { Timeout = TimeSpan.FromSeconds(5) })
+                                            {
+                                                await http.GetAsync(GetAppUrl().TrimEnd('/') + "/api/youtube-auth-status?verify=1&auto_failed=1");
+                                            }
+                                        }
+                                        catch {}
+                                    }
                                     cookieWin.Close();
                                 }
                             }

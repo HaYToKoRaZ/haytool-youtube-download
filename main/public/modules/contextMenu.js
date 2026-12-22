@@ -202,6 +202,107 @@ function renderDivider() {
 }
 
 /**
+ * Türkçe Açıklama: Uygulama temasına (açık/koyu/özel) tam uyumlu ortalanmış onay penceresi açar.
+ * Tarayıcının varsayılan window.confirm() penceresi yerine kullanılır.
+ */
+function showThemedConfirmDialog({ title, message, videoTitle = '', confirmLabel, cancelLabel }) {
+  return new Promise((resolve) => {
+    let modal = document.getElementById('haytool-themed-confirm-modal');
+    if (!modal) {
+      modal = document.createElement('div');
+      modal.id = 'haytool-themed-confirm-modal';
+      modal.className = 'modal hidden';
+      modal.setAttribute('role', 'dialog');
+      modal.setAttribute('aria-modal', 'true');
+      modal.style.zIndex = '10030';
+      modal.innerHTML = `
+        <div class="modal-content card" style="max-width: 440px; width: 92%;">
+          <div class="modal-header">
+            <h3 id="ht-confirm-title" style="display:flex; align-items:center; gap:8px; margin:0;">
+              <i data-lucide="rotate-ccw" style="width:18px; height:18px; color:var(--primary);"></i>
+              <span id="ht-confirm-title-text"></span>
+            </h3>
+            <button type="button" class="modal-close-btn" id="ht-confirm-close-btn" aria-label="Kapat">
+              <i data-lucide="x"></i>
+            </button>
+          </div>
+          <div class="modal-body" style="display:flex; flex-direction:column; gap:10px;">
+            <div id="ht-confirm-video-title" style="display:none; font-size:0.84rem; font-weight:600; color:var(--text-main); background:rgba(255,255,255,0.04); border:1px solid var(--border-color); border-radius:8px; padding:8px 10px; line-height:1.35;"></div>
+            <p id="ht-confirm-msg" style="margin:0; font-size:0.9rem; color:var(--text-muted); line-height:1.5;"></p>
+          </div>
+          <div class="modal-actions">
+            <button type="button" class="btn btn-secondary" id="ht-confirm-cancel-btn"></button>
+            <button type="button" class="btn btn-primary" id="ht-confirm-ok-btn"></button>
+          </div>
+        </div>
+      `;
+      document.body.appendChild(modal);
+    }
+
+    const titleSpan = modal.querySelector('#ht-confirm-title-text');
+    const videoTitleEl = modal.querySelector('#ht-confirm-video-title');
+    const msgEl = modal.querySelector('#ht-confirm-msg');
+    const cancelBtn = modal.querySelector('#ht-confirm-cancel-btn');
+    const okBtn = modal.querySelector('#ht-confirm-ok-btn');
+    const closeBtn = modal.querySelector('#ht-confirm-close-btn');
+
+    if (titleSpan) titleSpan.textContent = title || 'Onay';
+    if (msgEl) msgEl.textContent = message || '';
+    if (cancelBtn) cancelBtn.textContent = cancelLabel || 'İptal';
+    if (okBtn) okBtn.textContent = confirmLabel || 'Onayla';
+    if (videoTitleEl) {
+      if (videoTitle) {
+        videoTitleEl.textContent = videoTitle;
+        videoTitleEl.style.display = 'block';
+      } else {
+        videoTitleEl.style.display = 'none';
+      }
+    }
+
+    if (window.lucide && typeof window.lucide.createIcons === 'function') {
+      window.lucide.createIcons({ nodes: [modal] });
+    }
+
+    let settled = false;
+    const finish = (val) => {
+      if (settled) return;
+      settled = true;
+      modal.classList.add('hidden');
+      document.removeEventListener('keydown', onKeyDown, true);
+      modal.removeEventListener('click', onBackdropClick);
+      okBtn.removeEventListener('click', onOk);
+      cancelBtn.removeEventListener('click', onCancel);
+      closeBtn.removeEventListener('click', onCancel);
+      resolve(val);
+    };
+
+    const onOk = () => finish(true);
+    const onCancel = () => finish(false);
+    const onBackdropClick = (ev) => {
+      if (ev.target === modal) finish(false);
+    };
+    const onKeyDown = (ev) => {
+      if (ev.key === 'Escape') {
+        ev.preventDefault();
+        finish(false);
+      } else if (ev.key === 'Enter') {
+        ev.preventDefault();
+        finish(true);
+      }
+    };
+
+    okBtn.addEventListener('click', onOk);
+    cancelBtn.addEventListener('click', onCancel);
+    closeBtn.addEventListener('click', onCancel);
+    modal.addEventListener('click', onBackdropClick);
+    document.addEventListener('keydown', onKeyDown, true);
+
+    modal.classList.remove('hidden');
+    setTimeout(() => { try { okBtn.focus(); } catch {} }, 30);
+  });
+}
+
+/**
  * Sağ tık menüsünü oluşturup ekranda konumlandırır.
  */
 function openContextMenu(e) {
@@ -326,8 +427,53 @@ function openContextMenu(e) {
       onClick: handleDownloadFromClipboard
     }));
   }
-  // 3. Durum: Genel Boş Alan Menüsü
+  // 3. Durum: Genel Boş Alan / Video Kartı Menüsü
   else {
+    // Video kartı üzerinde sağ tıklama algılandıysa "Tekrar İndir" seçeneğini en üste ekle
+    const videoCardEl = target.closest('.video-card[data-video-id], .playlist-item[data-video-id], .queue-item-completed[data-id]');
+    const cardVideoId = videoCardEl ? (videoCardEl.getAttribute('data-video-id') || videoCardEl.getAttribute('data-id') || '') : '';
+    const cardVideo = cardVideoId && window.localDb && Array.isArray(window.localDb.history)
+      ? window.localDb.history.find(h => h && h.id === cardVideoId)
+      : null;
+
+    if (cardVideoId && cardVideo && !cardVideo.isFakap && !String(cardVideoId).startsWith('fakap_')) {
+      menu.appendChild(renderMenuItem({
+        icon: 'rotate-ccw',
+        label: t('ctx_redownload', 'Tekrar İndir'),
+        onClick: async () => {
+          closeContextMenu();
+          const hasExistingFile = cardVideo.status === 'completed' && cardVideo.fileMissing !== true && cardVideo.fileCorrupted !== true;
+          if (hasExistingFile) {
+            const confirmMsg = t('ctx_redownload_confirm', 'Bu video bilgisayarınızda mevcut. Mevcut dosyayı silip tekrar indirmek istediğinize emin misiniz?');
+            const confirmed = await showThemedConfirmDialog({
+              title: t('ctx_redownload', 'Tekrar İndir'),
+              videoTitle: cardVideo.title || '',
+              message: confirmMsg,
+              confirmLabel: t('ctx_redownload', 'Tekrar İndir'),
+              cancelLabel: t('btn_cancel', 'İptal')
+            });
+            if (!confirmed) return;
+          }
+          try {
+            const res = await fetch(`/api/history/${encodeURIComponent(cardVideoId)}/redownload`, { method: 'POST' });
+            const data = await res.json();
+            if (data && data.success) {
+              if (typeof window.showToast === 'function') {
+                window.showToast(t('ctx_redownload_queued', 'Video tekrar indirilmek üzere kuyruğa eklendi.'), 'success');
+              }
+            } else if (typeof window.showToast === 'function') {
+              window.showToast(data?.error || 'Hata oluştu.', 'error');
+            }
+          } catch {
+            if (typeof window.showToast === 'function') {
+              window.showToast('Sunucu ile iletişim hatası.', 'error');
+            }
+          }
+        }
+      }));
+      menu.appendChild(renderDivider());
+    }
+
     // Panodaki Linki İndir
     menu.appendChild(renderMenuItem({
       icon: 'download',

@@ -20,7 +20,7 @@ import { isInsideFakap } from './fakapPaths.js';
 import { mergeQueue, getItemStagingDir, cleanupStagingDirForVideo, cleanupEmptyPendingRoot, removeStagingDirReliably } from './mergeQueue.js';
 import { playAppSound } from './soundService.js';
 import { validateSafeExternalUrl } from '../middleware/security.js';
-import { publishCookieHealth } from './cookieHealth.js';
+import { publishCookieHealth, registerCookieQueueHooks } from './cookieHealth.js';
 
 async function saveWebStreamPosterSidecar(videoPath, posterUrl, refererUrl) {
   try {
@@ -593,8 +593,42 @@ export class DownloadQueue {
     this.maxConcurrent = 1;
     this.activeProcesses = new Map(); // videoId -> { process, status, video }
     this.isPaused = false;
+    this.pausedForCookieRecovery = false;
+    this.cookiePauseReason = '';
     this.isNetworkWaiting = false;
     this.networkRecoveryTimer = null;
+  }
+
+  /**
+   * Türkçe Açıklama: YouTube oturum çerezi düştüğünde 360p kalite düşüşünü önlemek için kuyruğu geçici duraklatır.
+   * Kullanıcının kalıcı pause ayarını (db.settings.isPaused) ezmez.
+   * @param {string} [reason='cookie_dropped']
+   */
+  pauseForCookieRecovery(reason = 'cookie_dropped') {
+    this.cookiePauseReason = reason;
+    if (this.isPaused && !this.pausedForCookieRecovery) {
+      return;
+    }
+    this.pausedForCookieRecovery = true;
+    this.isPaused = true;
+    try { broadcast('db_update', readDb()); } catch (_) {}
+  }
+
+  /**
+   * Türkçe Açıklama: Çerez yenilendiğinde yalnızca çerez korumasıyla duraklatılan kuyruğu otomatik devam ettirir.
+   */
+  resumeFromCookieRecovery() {
+    if (!this.pausedForCookieRecovery) return;
+    this.pausedForCookieRecovery = false;
+    this.cookiePauseReason = '';
+    try {
+      const db = readDb();
+      if (db?.settings?.isPaused) return;
+    } catch (_) {}
+    this.isPaused = false;
+    addTerminalLog('[Çerez Sağlık] YouTube oturumu doğrulandı; 360p korumasıyla bekletilen indirme kuyruğu otomatik devam ettiriliyor.', 'success');
+    try { broadcast('db_update', readDb()); } catch (_) {}
+    this.process();
   }
 
   get activeProcess() {
@@ -1517,7 +1551,8 @@ export class DownloadQueue {
   }
 
   /**
-   * 30 dakikalık genel zaman aşımı ve canlı yayın %0 takılma bekçilerini bağlar.
+   * 5 dakikalık veri akışı hareketsizlik (donma/stall) bekçisi ve canlı yayın %0 takılma bekçilerini bağlar.
+   * Yavaş indirmelerde (örn. 750 KB/s Kaplumbağa Modu) veri aktığı sürece indirme kesilmez.
    */
   _attachDownloadWatchdogs(video) {
     const killProcTree = (proc) => {
@@ -1532,15 +1567,30 @@ export class DownloadQueue {
       }
     };
 
-    const timeoutTimer = setTimeout(() => {
+    const STALL_INACTIVITY_MS = 5 * 60 * 1000; // 5 dakika boyunca tek byte/çıktı gelmezse donmuş kabul et
+    const MAX_ABSOLUTE_MS = 6 * 60 * 60 * 1000; // 6 saatlik üst güvenlik sınırı
+
+    const timeoutTimer = setInterval(() => {
       const procInfo = this.activeProcesses.get(video.id);
-      if (procInfo && procInfo.process) {
-        console.error(`[Zaman Aşımı] "${video.title}" indirme/birleştirme işlemi 30 dakikayı geçtiği için sonlandırılıyor.`);
-        addTerminalLog(`[Zaman Aşımı] "${video.title}" işlemi 30 dakikayı geçtiği için otomatik sonlandırıldı.`, 'error');
-        killProcTree(procInfo.process);
-        updateHistoryItem(video.id, { status: 'error', error: 'İndirme zaman aşımına uğradı (Takıldı).' });
+      if (!procInfo || !procInfo.process) {
+        clearInterval(timeoutTimer);
+        return;
       }
-    }, 30 * 60 * 1000);
+      const now = Date.now();
+      const idleMs = now - (procInfo.lastActivityAt || procInfo.startedAt || now);
+      const totalMs = now - (procInfo.startedAt || now);
+
+      if (idleMs >= STALL_INACTIVITY_MS || totalMs >= MAX_ABSOLUTE_MS) {
+        clearInterval(timeoutTimer);
+        const reasonMsg = idleMs >= STALL_INACTIVITY_MS
+          ? `[Donma Koruması] "${video.title}" 5 dakikadır hiç veri akışı olmadığı için sonlandırılıyor.`
+          : `[Zaman Aşımı] "${video.title}" 6 saatlik üst sınırı aştığı için sonlandırılıyor.`;
+        console.error(reasonMsg);
+        addTerminalLog(reasonMsg, 'error');
+        killProcTree(procInfo.process);
+        updateHistoryItem(video.id, { status: 'error', error: 'İndirme 5 dakika boyunca hareketsiz kaldığı için durduruldu.' });
+      }
+    }, 15000);
 
     const isLiveTarget = (video.duration === 'live' || video.status === 'live');
     const stallTimer = isLiveTarget ? setTimeout(() => {
@@ -1550,7 +1600,7 @@ export class DownloadQueue {
         addTerminalLog(`[Canlı Yayın Koruması] "${video.title}" %0'da takıldı. Canlı yayın henüz yeni sonlandı, YouTube VOD işlemesi bekleniyor.`, 'warning');
         killProcTree(procInfo.process);
 
-        if (procInfo.timeoutTimer) clearTimeout(procInfo.timeoutTimer);
+        if (procInfo.timeoutTimer) clearInterval(procInfo.timeoutTimer);
         this.activeProcesses.delete(video.id);
         this.activeDownloads = Math.max(0, this.activeDownloads - 1);
 
@@ -1645,10 +1695,14 @@ export class DownloadQueue {
       video: video,
       timeoutTimer: timeoutTimer,
       stallTimer: stallTimer,
+      startedAt: Date.now(),
+      lastActivityAt: Date.now(),
       progress: resumePct
     });
 
     downloadProc.stdout.on('data', (data) => {
+      const activeTouch = this.activeProcesses.get(video.id);
+      if (activeTouch) activeTouch.lastActivityAt = Date.now();
       const output = data.toString();
       
       // \r ayracı da satır sonu kabul edilir (yt-dlp/ffmpeg ilerleme satırları birleşmesin)
@@ -1950,6 +2004,8 @@ export class DownloadQueue {
     }
 
     downloadProc.stderr.on('data', (data) => {
+      const activeTouch = this.activeProcesses.get(video.id);
+      if (activeTouch) activeTouch.lastActivityAt = Date.now();
       const output = data.toString();
       errorOutput += output;
       if (errorOutput.length > 50000) {
@@ -1978,7 +2034,7 @@ export class DownloadQueue {
       if (!procInfo) return;
 
       if (procInfo.timeoutTimer) {
-        clearTimeout(procInfo.timeoutTimer);
+        clearInterval(procInfo.timeoutTimer);
       }
       if (procInfo.stallTimer) {
         clearTimeout(procInfo.stallTimer);
@@ -2335,6 +2391,7 @@ export class DownloadQueue {
 
           updateHistoryItem(video.id, {
             status: 'completed',
+            completedAt: new Date().toISOString(),
             progress: 100,
             filePath: actualPath,
             title: resolvedTitle,
@@ -2612,6 +2669,10 @@ export class DownloadQueue {
 }
 
 export const downloadQueue = new DownloadQueue();
+registerCookieQueueHooks({
+  pauseForCookieRecovery: (reason) => downloadQueue.pauseForCookieRecovery(reason),
+  resumeFromCookieRecovery: () => downloadQueue.resumeFromCookieRecovery()
+});
 try {
   const initDb = readDb();
   downloadQueue.isPaused = !!initDb.settings.isPaused;
