@@ -44,6 +44,43 @@ export const router = express.Router();
  * @param {string} [title] - Video Başlığı
  * @returns {Promise<object>} İşlem sonucu
  */
+// Türkçe Açıklama: Video başına 30 dakikalık imzalı playbackTracking + cpn oturum önbelleği.
+// Aynı video izlenirken her 60 saniyede bir yeniden HTML sayfası çekilmez; YouTube'un kendi
+// tarayıcısı gibi aynı cpn oturumu ve artan st -> et aralığıyla tek hafif (~200 byte) ping gönderilir.
+const _watchtimeSessionCache = new Map(); // videoId -> { tracking, cpn, cver, createdAt, lastTime, playbackSent }
+const WATCHTIME_SESSION_TTL_MS = 30 * 60 * 1000;
+
+function extractSignedTrackingFromWatchHtml(html) {
+  if (!html || typeof html !== 'string') return { loggedIn: false, explicitLoggedOut: false, tracking: null, cver: '' };
+  const isLoggedIn = /"LOGGED_IN"\s*:\s*true/.test(html);
+  const isExplicitLoggedOut = /"LOGGED_IN"\s*:\s*false/.test(html);
+  const cver = (html.match(/"INNERTUBE_CLIENT_VERSION"\s*:\s*"([^"]+)"/) || [])[1] || '';
+
+  const pickUrl = (field) => {
+    const m = html.match(new RegExp(`"${field}"\\s*:\\s*\\{\\s*"baseUrl"\\s*:\\s*"([^"]+)"`));
+    return m ? m[1].replace(/\\u0026/g, '&') : '';
+  };
+
+  const watchtimeUrl = pickUrl('videostatsWatchtimeUrl');
+  const playbackUrl = pickUrl('videostatsPlaybackUrl');
+  const atrUrl = pickUrl('atrUrl');
+  const ptrackingUrl = pickUrl('ptrackingUrl');
+
+  const tracking = watchtimeUrl ? {
+    videostatsWatchtimeUrl: { baseUrl: watchtimeUrl },
+    ...(playbackUrl ? { videostatsPlaybackUrl: { baseUrl: playbackUrl } } : {}),
+    ...(atrUrl ? { atrUrl: { baseUrl: atrUrl } } : {}),
+    ...(ptrackingUrl ? { ptrackingUrl: { baseUrl: ptrackingUrl } } : {})
+  } : null;
+
+  return {
+    loggedIn: isLoggedIn && !isExplicitLoggedOut,
+    explicitLoggedOut: isExplicitLoggedOut,
+    tracking,
+    cver
+  };
+}
+
 export async function syncVideoWatchtimeToYouTube(id, currentTime, title = '', options = {}) {
   try {
     if (!id || typeof currentTime !== 'number' || isNaN(currentTime) || currentTime < 0) {
@@ -51,20 +88,14 @@ export async function syncVideoWatchtimeToYouTube(id, currentTime, title = '', o
     }
 
     // YouTube harici (TikTok, X, Instagram vb.) videolar YouTube izleme geçmişiyle senkronize edilmez
-    const cleanId = String(id).replace(/^fakap_/, '');
+    const cleanId = String(id).replace(/^fakap_/, '').trim();
     if (cleanId.startsWith('ext_') || !/^[a-zA-Z0-9_-]{11}$/.test(cleanId)) {
       return { success: false, ignored: true, error: 'YouTube dışı video; senkron atlandı.' };
     }
 
-    // Türkçe Açıklama: Hem kök hem bin/ çerez dosyalarını okuyup tek nesnede birleştirir.
-    // Kök "cookies.txt" (yt-dlp) genelde SAPISID/SID/LOGIN_INFO/HSID gibi tam oturum
-    // çerezlerini İÇERMEZ; "bin/cookies.txt" (Native Bridge) tam oturumu tutar. Eksik
-    // kimlik doğrulaması YouTube'un izleme süresini sessizce düşürmesine (HTTP 204'e rağmen)
-    // neden olur. Bu yüzden iki dosyayı birleştirip eksiksiz çerez seti kullanıyoruz.
     const rootCookiesTxt = path.join(dataRootDir, 'cookies.txt');
     const binCookiesTxt = path.join(dataRootDir, 'bin', 'cookies.txt');
     const cookiesObj = {};
-    // 1. Önce root sonra bin cookies oku ve birleştir (#HttpOnly_ önekli çerezleri de koru)
     for (const cookieFile of [rootCookiesTxt, binCookiesTxt]) {
       if (!fs.existsSync(cookieFile)) continue;
       const cookieContent = fs.readFileSync(cookieFile, 'utf8');
@@ -87,167 +118,160 @@ export async function syncVideoWatchtimeToYouTube(id, currentTime, title = '', o
       return { success: false, loggedOut: true, error: 'YouTube oturum çerezi bulunamadı.' };
     }
 
-    // bin/cookies.txt içinde SAPISID veya LOGIN_INFO varsa fakat root cookies.txt'te yoksa, bin dosyasını root'a kopyala
     if (fs.existsSync(binCookiesTxt) && (!fs.existsSync(rootCookiesTxt) || !fs.readFileSync(rootCookiesTxt, 'utf8').includes('SAPISID'))) {
       try { fs.copyFileSync(binCookiesTxt, rootCookiesTxt); } catch (e) {}
     }
 
     const cookieHeader = Object.entries(cookiesObj).map(([k, v]) => `${k}=${v}`).join('; ');
-    
     const now = Date.now();
+    const nowSec = Math.floor(now / 1000);
     const origin = 'https://www.youtube.com';
-    const hashStr = `${Math.floor(now / 1000)} ${sapisid} ${origin}`;
-    const sha1 = crypto.createHash('sha1').update(hashStr).digest('hex');
-    const authHeader = `SAPISIDHASH ${Math.floor(now / 1000)}_${sha1}`;
+    const sha1 = crypto.createHash('sha1').update(`${nowSec} ${sapisid} ${origin}`).digest('hex');
+    const authHeader = `SAPISIDHASH ${nowSec}_${sha1}`;
+    const userAgent = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/133.0.0.0 Safari/537.36';
 
-    const playerHeaders = {
-      'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36',
-      'Cookie': cookieHeader,
-      'Content-Type': 'application/json',
-      'Origin': 'https://www.youtube.com',
-      'Referer': `https://www.youtube.com/watch?v=${cleanId}`,
-      'X-Goog-AuthUser': '0',
-      'X-YouTube-Client-Name': '1',
-      'X-YouTube-Client-Version': '2.20240501.00.00',
-      'Authorization': authHeader
-    };
+    // 1. Önbellekte geçerli imzalı oturum var mı kontrol et; yoksa watch?v= sayfasından 1 kez al
+    let session = _watchtimeSessionCache.get(cleanId);
+    if (session && (now - session.createdAt > WATCHTIME_SESSION_TTL_MS || !session.tracking?.videostatsWatchtimeUrl?.baseUrl)) {
+      _watchtimeSessionCache.delete(cleanId);
+      session = null;
+    }
 
-    // 1. YouTube InnerTube Player API'den videoya özel playbackTracking endpoint'lerini al ve oturumun gerçekten açık olduğunu doğrula
-    const playerBody = {
-      context: {
-        client: {
-          hl: 'tr',
-          gl: 'TR',
-          clientName: 'WEB',
-          clientVersion: '2.20240501.00.00',
-          userAgent: playerHeaders['User-Agent']
-        }
-      },
-      videoId: cleanId,
-      playbackContext: {
-        contentPlaybackContext: {
-          html5Preference: 'HTML5_PREF_WANTS'
-        }
-      }
-    };
-
-    let tracking = {};
-    let isLoggedOutOnYouTube = false;
-    try {
-      const playerRes = await fetch('https://www.youtube.com/youtubei/v1/player', {
-        method: 'POST',
-        headers: playerHeaders,
-        body: JSON.stringify(playerBody)
+    if (!session) {
+      const watchRes = await fetch(`https://www.youtube.com/watch?v=${cleanId}`, {
+        headers: {
+          'User-Agent': userAgent,
+          'Cookie': cookieHeader,
+          'Accept-Language': 'tr-TR,tr;q=0.9,en;q=0.8'
+        },
+        redirect: 'follow'
       });
-      const playerData = await playerRes.json();
-      const trackingGroups = playerData?.responseContext?.serviceTrackingParams;
-      if (Array.isArray(trackingGroups)) {
-        for (const grp of trackingGroups) {
-          if (Array.isArray(grp?.params) && grp.params.some(p => p && p.param === 'logged_out' && String(p.value) === '1')) {
-            isLoggedOutOnYouTube = true;
-            break;
-          }
-        }
-      }
-      if (playerData && playerData.playbackTracking) {
-        tracking = playerData.playbackTracking;
-      }
-    } catch (e) {
-      console.warn('[YouTube Watchtime Sync] Player config çekilemedi:', e.message);
-    }
 
-    if (isLoggedOutOnYouTube) {
-      publishCookieHealth(false, { autoOpen: true, reason: 'izleme geçmişi eşitleme' });
-      addTerminalLog(`[İzleme Senkronu UYARI] YouTube oturumu düşmüş (logged_out); "${title || cleanId}" YouTube geçmişine işlenemedi. Oturum yenileme penceresi otomatik kontrol ediliyor...`, 'warning');
-      return {
-        success: false,
-        loggedOut: true,
-        error: 'YouTube oturumu düşmüş. Oturum yenileme penceresi otomatik açıldı.'
+      if (!watchRes.ok) {
+        addTerminalLog(`[İzleme Senkronu UYARI] "${title || cleanId}" için YouTube sayfası açılamadı (HTTP ${watchRes.status}).`, 'warning');
+        return { success: false, error: `YouTube sayfası yanıt vermedi (HTTP ${watchRes.status}).` };
+      }
+
+      const html = await watchRes.text();
+      const parsed = extractSignedTrackingFromWatchHtml(html);
+
+      if (parsed.explicitLoggedOut || !parsed.loggedIn) {
+        publishCookieHealth(false, { autoOpen: true, reason: 'izleme geçmişi eşitleme' });
+        addTerminalLog(`[İzleme Senkronu UYARI] YouTube oturumu düşmüş (LOGGED_IN=false); "${title || cleanId}" geçmişe işlenemedi. Görünmez oturum yenileme kontrol ediliyor...`, 'warning');
+        return {
+          success: false,
+          loggedOut: true,
+          error: 'YouTube oturumu düşmüş. Oturum yenilendiğinde tekrar deneyin.'
+        };
+      }
+
+      if (!parsed.tracking || !parsed.tracking.videostatsWatchtimeUrl?.baseUrl) {
+        addTerminalLog(`[İzleme Senkronu UYARI] "${title || cleanId}" için imzalı YouTube takip adresi alınamadı (sahte başarı engellendi).`, 'warning');
+        return {
+          success: false,
+          error: 'YouTube imzalı izleme takip adresi alınamadı.'
+        };
+      }
+
+      const CPN_ALPHABET = 'abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789-_';
+      let cpn = '';
+      for (let i = 0; i < 16; i++) {
+        cpn += CPN_ALPHABET[Math.floor(Math.random() * CPN_ALPHABET.length)];
+      }
+
+      session = {
+        tracking: parsed.tracking,
+        cpn,
+        cver: parsed.cver || '2.20261222.00.00',
+        createdAt: now,
+        lastTime: 0,
+        playbackSent: false
       };
+
+      if (_watchtimeSessionCache.size >= 30) {
+        const oldestKey = _watchtimeSessionCache.keys().next().value;
+        if (oldestKey) _watchtimeSessionCache.delete(oldestKey);
+      }
+      _watchtimeSessionCache.set(cleanId, session);
     }
 
-    const CPN_ALPHABET = 'abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789-_';
-    let cpn = '';
-    for (let i = 0; i < 16; i++) {
-      cpn += CPN_ALPHABET[Math.floor(Math.random() * CPN_ALPHABET.length)];
-    }
-
+    const { tracking, cpn } = session;
     const pingHeaders = {
-      'User-Agent': playerHeaders['User-Agent'],
+      'User-Agent': userAgent,
       'Cookie': cookieHeader,
-      'Origin': 'https://www.youtube.com',
+      'Origin': origin,
       'Referer': `https://www.youtube.com/watch?v=${cleanId}`,
       'X-Goog-AuthUser': '0',
       'Authorization': authHeader,
       'Accept': '*/*'
     };
 
-    const cmt = currentTime.toFixed(3);
-    const rt = Math.floor(currentTime).toString();
+    const safeCurrent = Math.max(0, Number(currentTime) || 0);
+    const prevSt = (session.playbackSent && safeCurrent > session.lastTime && (safeCurrent - session.lastTime) <= 300)
+      ? session.lastTime
+      : Math.max(0, safeCurrent - 5);
+    const cmt = safeCurrent.toFixed(3);
+    const stStr = prevSt.toFixed(3);
+    const rt = Math.max(1, Math.floor((now - session.createdAt) / 1000) + 1).toString();
 
-    // 2. ATR (Activity Tracking Record - YouTube İzleme Geçmişine Kaydeden Asıl İstek)
-    if (tracking.atrUrl?.baseUrl) {
-      try {
-        const u = new URL(tracking.atrUrl.baseUrl);
-        u.searchParams.set('cpn', cpn);
-        u.searchParams.set('cmt', cmt);
-        u.searchParams.set('st', '0.000');
-        u.searchParams.set('et', cmt);
-        await fetch(u.toString(), { headers: pingHeaders });
-      } catch (e) {}
+    // 2. Oturumun ilk gönderiminde playback + ptracking + atr sinyallerini 1 kez gönder (gerçek tarayıcı sırası)
+    if (!session.playbackSent) {
+      if (tracking.videostatsPlaybackUrl?.baseUrl) {
+        try {
+          const u = new URL(tracking.videostatsPlaybackUrl.baseUrl);
+          u.searchParams.set('ver', '2');
+          u.searchParams.set('cpn', cpn);
+          u.searchParams.set('c', 'WEB');
+          u.searchParams.set('cver', session.cver);
+          u.searchParams.set('cmt', '0.000');
+          u.searchParams.set('rt', '1');
+          await fetch(u.toString(), { headers: pingHeaders });
+        } catch (e) {}
+      }
+      if (tracking.ptrackingUrl?.baseUrl) {
+        try {
+          const u = new URL(tracking.ptrackingUrl.baseUrl);
+          u.searchParams.set('cpn', cpn);
+          await fetch(u.toString(), { headers: pingHeaders });
+        } catch (e) {}
+      }
+      if (tracking.atrUrl?.baseUrl) {
+        try {
+          const u = new URL(tracking.atrUrl.baseUrl);
+          u.searchParams.set('cpn', cpn);
+          u.searchParams.set('cmt', cmt);
+          u.searchParams.set('st', '0.000');
+          u.searchParams.set('et', cmt);
+          await fetch(u.toString(), { headers: pingHeaders });
+        } catch (e) {}
+      }
+      session.playbackSent = true;
     }
 
-    // 3. Playback ping
-    if (tracking.videostatsPlaybackUrl?.baseUrl) {
-      try {
-        const u = new URL(tracking.videostatsPlaybackUrl.baseUrl);
-        u.searchParams.set('ver', '2');
-        u.searchParams.set('cpn', cpn);
-        u.searchParams.set('el', 'detailpage');
-        u.searchParams.set('cmt', '0.000');
-        u.searchParams.set('st', '0.000');
-        u.searchParams.set('et', '0.000');
-        await fetch(u.toString(), { headers: pingHeaders });
-      } catch (e) {}
-    }
-
-    // 4. Ptracking ping
-    if (tracking.ptrackingUrl?.baseUrl) {
-      try {
-        const u = new URL(tracking.ptrackingUrl.baseUrl);
-        u.searchParams.set('cpn', cpn);
-        await fetch(u.toString(), { headers: pingHeaders });
-      } catch (e) {}
-    }
-
-    // 5. Watchtime ping gönder (hedef currentTime)
-    const finalWatchUrl = tracking.videostatsWatchtimeUrl?.baseUrl 
-      ? new URL(tracking.videostatsWatchtimeUrl.baseUrl) 
-      : new URL('https://www.youtube.com/api/stats/watchtime');
-    
-    finalWatchUrl.searchParams.set('ns', 'yt');
-    finalWatchUrl.searchParams.set('el', 'detailpage');
-    finalWatchUrl.searchParams.set('cpn', cpn);
-    finalWatchUrl.searchParams.set('docid', cleanId);
+    // 3. İmzalı videostatsWatchtimeUrl'ye tek hafif ping gönder (hedef currentTime)
+    const finalWatchUrl = new URL(tracking.videostatsWatchtimeUrl.baseUrl);
     finalWatchUrl.searchParams.set('ver', '2');
+    finalWatchUrl.searchParams.set('cpn', cpn);
+    finalWatchUrl.searchParams.set('c', 'WEB');
+    finalWatchUrl.searchParams.set('cver', session.cver);
     finalWatchUrl.searchParams.set('cmt', cmt);
     finalWatchUrl.searchParams.set('fmt', '251');
     finalWatchUrl.searchParams.set('fs', '0');
     finalWatchUrl.searchParams.set('rt', rt);
-    // "İzlendi" işareti için playing state kullanılır; normal izleme senkronunda paused kalır
     const watchState = options.markFullyWatched === true ? 'playing' : 'paused';
     finalWatchUrl.searchParams.set('state', watchState);
-    finalWatchUrl.searchParams.set('st', '0.000');
+    finalWatchUrl.searchParams.set('st', options.markFullyWatched === true ? '0.000' : stStr);
     finalWatchUrl.searchParams.set('et', cmt);
-    finalWatchUrl.searchParams.set('lact', Date.now().toString());
+    finalWatchUrl.searchParams.set('lact', '1000');
 
     const res = await fetch(finalWatchUrl.toString(), { method: 'GET', headers: pingHeaders });
 
-    const minutes = Math.floor(currentTime / 60);
-    const seconds = Math.floor(currentTime % 60);
+    const minutes = Math.floor(safeCurrent / 60);
+    const seconds = Math.floor(safeCurrent % 60);
     const timeStr = `${minutes.toString().padStart(2, '0')}:${seconds.toString().padStart(2, '0')}`;
 
     if (res.status < 200 || res.status >= 300) {
+      _watchtimeSessionCache.delete(cleanId);
       addTerminalLog(`[İzleme Senkronu UYARI] "${title || cleanId}" senkronize edilirken YouTube yanıtı: HTTP ${res.status}.`, 'warning');
       return {
         success: false,
@@ -255,11 +279,12 @@ export async function syncVideoWatchtimeToYouTube(id, currentTime, title = '', o
       };
     }
 
+    session.lastTime = safeCurrent;
     addTerminalLog(`[İzleme Senkronu] "${title || cleanId}" için süre YouTube hesabınıza eşitlendi: ${timeStr}`, 'success');
     return {
       success: true,
       timeStr,
-      currentTime,
+      currentTime: safeCurrent,
       message: `Kaldığınız yer (${timeStr}) YouTube hesabınıza başarıyla eşitlendi!`
     };
   } catch (err) {

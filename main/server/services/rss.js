@@ -832,7 +832,8 @@ export function fetchChannelVideosYtdlp(channelId, limit, useCookies = false) {
 export async function checkSingleChannelRss(channel, isFirstStart = false) {
   try {
     const db = readDb();
-    const rssLimit = db.settings.rssLimit || 5;
+    const rssLimit = db.settings.rssLimit || 15;
+    const effectiveRssScanLimit = Math.max(rssLimit, 15);
     let feed = null;
 
     try {
@@ -856,7 +857,7 @@ export async function checkSingleChannelRss(channel, isFirstStart = false) {
         return dateB - dateA;
       });
       
-      const itemsToCheck = feed.items.slice(0, rssLimit);
+      const itemsToCheck = feed.items.slice(0, effectiveRssScanLimit);
       const reversedItems = [...itemsToCheck].reverse();
 
       for (const item of reversedItems) {
@@ -1031,7 +1032,10 @@ export async function checkSingleChannelRss(channel, isFirstStart = false) {
           let isHistoricalVideo = false;
           if (publishDateStr) {
             const pubTime = new Date(publishDateStr).getTime();
-            if (latestHistTime > 0) {
+            const isOlderThan72h = !isNaN(pubTime) && ((Date.now() - pubTime) > (72 * 60 * 60 * 1000));
+            if (isOlderThan72h) {
+              isHistoricalVideo = true;
+            } else if (latestHistTime > 0) {
               if (pubTime < (latestHistTime - 60000)) {
                 isHistoricalVideo = true;
               }
@@ -1634,7 +1638,7 @@ export async function checkAllChannelsRssParallel() {
   
   addTerminalLog(`[RSS] ${total} kanal için ⚡ Hızlı Tarama başlatılıyor...`, 'info');
 
-  const rssLimit = db.settings.rssLimit || 5;
+  const rssLimit = db.settings.rssLimit || 15;
   
   const checkSingleChannel = async (channel) => {
     let feed = null;
@@ -1708,8 +1712,9 @@ export async function checkAllChannelsRssParallel() {
       }
     }
 
-    // RSS limitini ayardan çekelim
-    const rssLimit = freshDb.settings.rssLimit || 5;
+    // RSS limitini ayardan çekelim (YouTube RSS tek istekte 15 kayıt döner; Shorts kotayı yemesin diye en az 15 kayıt incelenir)
+    const rssLimit = freshDb.settings.rssLimit || 15;
+    const effectiveRssScanLimit = Math.max(rssLimit, 15);
     
     // Tarihe göre sıralayıp limit kadarını alalım
     const sortedItems = [...feed.items].sort((a, b) => {
@@ -1718,7 +1723,7 @@ export async function checkAllChannelsRssParallel() {
       return dateB - dateA;
     });
 
-    const itemsToCheck = sortedItems.slice(0, rssLimit);
+    const itemsToCheck = sortedItems.slice(0, effectiveRssScanLimit);
     const reversedItems = [...itemsToCheck].reverse();
 
     for (const item of reversedItems) {
@@ -1845,6 +1850,10 @@ export async function checkAllChannelsRssParallel() {
           const pTime = new Date(dateStr).getTime();
           if (isNaN(pTime)) return false;
           const nowTime = Date.now();
+          // 72 saatten eski hiçbir video (RSS tarama penceresi genişlese bile) toplu otomatik indirmeye sokulmaz; sadece Kütüphane'de listelenir
+          if ((nowTime - pTime) > (72 * 60 * 60 * 1000)) {
+            return true;
+          }
           if (latestHistoryTime > 0) {
             return pTime < (latestHistoryTime - 60000);
           }

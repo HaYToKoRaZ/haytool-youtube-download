@@ -1248,6 +1248,34 @@ document.addEventListener('keydown', (e) => {
  * @param {object} db Veritabanı veri nesnesi
  */
 window.updateUI = updateUI;
+
+window.copyCompletedVideoFilePath = async function(videoId) {
+  const lang = (localDb && localDb.settings && localDb.settings.lang) || currentLang || 'tr';
+  const t = translations[lang] || translations.tr || {};
+  const item = (localDb?.history || []).find(h => h && h.id === videoId);
+  const fp = item && item.filePath ? String(item.filePath).trim() : '';
+  if (!fp) {
+    showToast(t.toast_file_path_missing || 'Dosya yolu bulunamadı.', 'warning');
+    return;
+  }
+  try {
+    if (navigator.clipboard && navigator.clipboard.writeText) {
+      await navigator.clipboard.writeText(fp);
+    } else {
+      const ta = document.createElement('textarea');
+      ta.value = fp;
+      ta.style.position = 'fixed';
+      ta.style.opacity = '0';
+      document.body.appendChild(ta);
+      ta.select();
+      document.execCommand('copy');
+      ta.remove();
+    }
+    showToast(t.toast_file_path_copied || 'Dosya yolu panoya kopyalandı!', 'success');
+  } catch {
+    showToast(t.toast_file_path_missing || 'Dosya yolu kopyalanamadı.', 'error');
+  }
+};
 function updateUI(db) {
   if (!db) return;
   localDb = db;
@@ -1855,6 +1883,9 @@ function updateUI(db) {
                   <button class="btn-play-queue" onclick="playVideoEmbedded('${video.id}')" title="${isEn ? 'Play' : 'Oynat'}" style="padding: 3px 6px; font-size: 0.7rem;">
                     <i data-lucide="play" style="width:10px; height:10px;"></i>
                   </button>
+                  <button class="btn-play-queue" onclick="copyCompletedVideoFilePath('${video.id}')" title="${t.btn_copy_file_path || (isEn ? 'Copy File Path' : 'Dosya Yolunu Kopyala')}" style="padding: 3px 6px; font-size: 0.7rem; background: rgba(56, 189, 248, 0.1); border-color: rgba(56, 189, 248, 0.25); color: #38bdf8;">
+                    <i data-lucide="copy" style="width:10px; height:10px;"></i>
+                  </button>
                   <button class="btn-cancel-queue" onclick="(window.showDeleteModal || showDeleteModal)('${video.id}')" title="${isEn ? 'Delete' : 'Sil'}" style="padding: 3px 6px; font-size: 0.7rem;">
                     <i data-lucide="trash-2" style="width: 10px; height: 10px;"></i>
                   </button>
@@ -1904,6 +1935,10 @@ function updateUI(db) {
                   <button class="btn-play-queue" onclick="playVideoEmbedded('${video.id}')" title="${isEn ? 'Play' : 'Oynat'}">
                     <i data-lucide="play"></i>
                     <span>${isEn ? 'Play' : 'Oynat'}</span>
+                  </button>
+                  <button class="btn-play-queue" onclick="copyCompletedVideoFilePath('${video.id}')" title="${t.btn_copy_file_path || (isEn ? 'Copy File Path' : 'Dosya Yolunu Kopyala')}" style="background: rgba(56, 189, 248, 0.1); border-color: rgba(56, 189, 248, 0.25); color: #38bdf8;">
+                    <i data-lucide="copy"></i>
+                    <span>${t.btn_copy_file_path || (isEn ? 'Copy Path' : 'Yolu Kopyala')}</span>
                   </button>
                   <button class="btn-cancel-queue" onclick="(window.showDeleteModal || showDeleteModal)('${video.id}')" title="${isEn ? 'Delete' : 'Sil'}">
                     <i data-lucide="trash-2"></i>
@@ -3117,12 +3152,16 @@ window.autoSyncWatchtimeHelper = function(vid, curTime, force = false) {
 
   const now = Date.now();
   if (force) {
-    if (_lastWatchtimeSyncVid === vid && Math.abs(curTime - _lastWatchtimeSyncPos) < 1 && (now - _lastWatchtimeSyncTime < 1000)) {
+    if (_lastWatchtimeSyncVid === vid && Math.abs(curTime - _lastWatchtimeSyncPos) < 2 && (now - _lastWatchtimeSyncTime < 3000)) {
       return;
     }
   } else {
-    if (_lastWatchtimeSyncVid === vid && (now - _lastWatchtimeSyncTime < 45000) && Math.abs(curTime - _lastWatchtimeSyncPos) < 30) {
-      return;
+    // Ban & trafik koruması: Normal akışta en fazla 60 saniyede bir, ileri/geri sarmada ise en az 15 sn bekleyerek gönder
+    if (_lastWatchtimeSyncVid === vid) {
+      const elapsed = now - _lastWatchtimeSyncTime;
+      const jumped = Math.abs(curTime - _lastWatchtimeSyncPos) >= 30;
+      if (elapsed < 15000) return;
+      if (!jumped && elapsed < 60000) return;
     }
   }
 
@@ -3149,6 +3188,38 @@ window.autoSyncWatchtimeHelper = function(vid, curTime, force = false) {
     }
   });
 };
+
+// Uygulama veya sekme video izlerken doğrudan kapatıldığında son izlenen saniyeyi tek seferde garanti gönder
+function flushActiveWatchtimeOnUnload() {
+  try {
+    if (localDb?.settings?.autoSyncWatchtime === false) return;
+    const vid = currentPlayingVideoId;
+    if (!vid || typeof vid !== 'string' || vid.startsWith('ext_') || vid.startsWith('ws_')) return;
+    const histItem = (localDb?.history || []).find(h => h.id === vid);
+    if (!histItem || histItem.status !== 'completed' || histItem.fileMissing === true) return;
+    let curTime = 0;
+    if (window.plyrInstance && typeof window.plyrInstance.currentTime === 'number') {
+      curTime = window.plyrInstance.currentTime;
+    } else {
+      const vEl = document.querySelector('#downloaded-inline-player-container video, #player-modal video');
+      if (vEl && typeof vEl.currentTime === 'number') curTime = vEl.currentTime;
+    }
+    if (!curTime || isNaN(curTime) || curTime < 5) return;
+    const now = Date.now();
+    if (_lastWatchtimeSyncVid === vid && Math.abs(curTime - _lastWatchtimeSyncPos) < 2 && (now - _lastWatchtimeSyncTime < 3000)) {
+      return;
+    }
+    _lastWatchtimeSyncTime = now;
+    _lastWatchtimeSyncVid = vid;
+    _lastWatchtimeSyncPos = curTime;
+    const payload = new Blob([JSON.stringify({ currentTime: curTime, silent: true })], { type: 'application/json' });
+    if (navigator.sendBeacon) {
+      navigator.sendBeacon(`/api/video/${vid}/sync-watchtime`, payload);
+    }
+  } catch (_) {}
+}
+window.addEventListener('pagehide', flushActiveWatchtimeOnUnload);
+window.addEventListener('beforeunload', flushActiveWatchtimeOnUnload);
 
 // Türkçe Açıklama: Gömülü video oynatıcı açıkken YouTube klavye kısayollarını (Space, F, M, yön tuşları, sayılar vb.) etkinleştirir.
 /**
