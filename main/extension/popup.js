@@ -562,44 +562,144 @@ async function inspectActiveTabPlayerSource() {
     if (!tab || !tab.id || !tab.url || !tab.url.startsWith('http')) return null;
 
     const results = await chrome.scripting.executeScript({
-      target: { tabId: tab.id },
+      target: { tabId: tab.id, allFrames: true },
       func: () => {
-        const ignoreRe = /(google|doubleclick|googlesyndication|disqus|recaptcha|hcaptcha|turnstile|challenges\.cloudflare|analytics|googletagmanager|ads\.|adservice|banner|chat)/i;
-        const pageTitle = (document.querySelector('meta[property="og:title"]')?.content || document.title || '').trim();
-        const poster = (document.querySelector('meta[property="og:image"]')?.content || '').trim();
+        const ignoreRe = /(google|doubleclick|googlesyndication|disqus|recaptcha|hcaptcha|turnstile|challenges\.cloudflare|analytics|googletagmanager|ads\.|adservice|banner|chat|facebook\.net|clarity\.ms)/i;
+        const playerHostRe = /(player|embed|video|stream|rplayer|closeload|rapid|vidmoly|moly|videopark|playerx|ok\.ru|vk\.com|sibnet|uqload|filemoon|dood|mixdrop|streamtape|vidoza|hdfilm|film|cdnimg|cdnimage)/i;
+        const isTop = window === window.top;
+        const frameUrl = window.location.href || '';
+        const pageTitle = isTop ? (document.querySelector('meta[property="og:title"]')?.content || document.title || '').trim() : '';
+        const poster = isTop ? (document.querySelector('meta[property="og:image"]')?.content || '').trim() : '';
 
-        const directMedia = [];
+        const toAbs = (raw) => {
+          try {
+            if (!raw) return '';
+            const trimmed = String(raw).trim();
+            if (!trimmed || trimmed.startsWith('blob:') || trimmed.startsWith('data:') || trimmed.startsWith('javascript:')) return '';
+            const u = new URL(trimmed, frameUrl);
+            return /^https?:$/i.test(u.protocol) ? u.href : '';
+          } catch {
+            return '';
+          }
+        };
+
+        const mediaCandidates = [];
+        const addMedia = (rawUrl, baseScore) => {
+          const abs = toAbs(rawUrl);
+          if (!abs || ignoreRe.test(abs)) return;
+          if (/\.(ts|m4s|vtt|srt|jpg|jpeg|png|webp|gif|svg|woff2?|ttf|css|js|ico)(\?|$)/i.test(abs)) return;
+          mediaCandidates.push({ url: abs, referer: frameUrl, score: baseScore });
+        };
+
+        // 1. Oynatılan akışı Performance Resource Timing üzerinden yakala (blob: HLS.js / JWPlayer dahil)
+        try {
+          const perfEntries = performance.getEntriesByType('resource') || [];
+          perfEntries.forEach((entry, idx) => {
+            const name = entry && entry.name ? String(entry.name) : '';
+            if (!name || !/^https?:\/\//i.test(name) || ignoreRe.test(name)) return;
+            const lower = name.toLowerCase();
+            if (/\.m3u8(\?|$)/i.test(lower)) {
+              const isMaster = /(master|index|playlist|manifest)/i.test(lower) && !/(chunk|seg|frag)/i.test(lower);
+              addMedia(name, (isMaster ? 1200 : 1000) + Math.min(idx, 150) * 0.1);
+            } else if (/\.mp4(\?|$)/i.test(lower) && !/(preview|thumb|sprite|banner|ad)/i.test(lower)) {
+              addMedia(name, 850 + Math.min(idx, 150) * 0.1);
+            } else if (
+              (entry.initiatorType === 'xmlhttprequest' || entry.initiatorType === 'fetch') &&
+              (/(\/m[0-9a-z]\/|\/hls\/|\/manifest|cdnimg|cdnimage|workers\.dev\/.*\?)/i.test(lower)) &&
+              !/\.(ts|m4s|key|png|jpg|webp|gif|css|js|json|woff|vtt|srt)(\?|$)/i.test(lower)
+            ) {
+              addMedia(name, 900 + Math.min(idx, 150) * 0.1);
+            }
+          });
+        } catch {}
+
+        // 2. Doğrudan <video> ve <source> etiketleri
         document.querySelectorAll('video, video source').forEach((el) => {
           const src = (el.currentSrc || el.src || el.getAttribute('src') || '').trim();
-          if (src && /^https?:\/\//i.test(src) && !src.startsWith('blob:') && !ignoreRe.test(src)) {
-            directMedia.push(src);
-          }
+          if (src) addMedia(src, /\.m3u8(\?|$)/i.test(src) ? 1150 : 950);
         });
 
+        // 3. Oynatıcı iframe adayları (göreli URL'ler dahil)
         const iframeCandidates = [];
         document.querySelectorAll('iframe').forEach((ifr) => {
           const rawSrc = (ifr.src || ifr.getAttribute('data-src') || ifr.getAttribute('data-lazy-src') || '').trim();
-          if (!rawSrc || !/^https?:\/\//i.test(rawSrc) || ignoreRe.test(rawSrc)) return;
+          const abs = toAbs(rawSrc);
+          if (!abs || ignoreRe.test(abs)) return;
           const rect = ifr.getBoundingClientRect();
           const area = Math.max(0, rect.width) * Math.max(0, rect.height);
-          const isPlayerHint = /(player|embed|video|stream|rplayer|closeload|rapid|vidmoly|moly|ok\.ru|vk\.com|sibnet|uqload|filemoon|dood|mixdrop|streamtape|vidoza|hdfilm|film)/i.test(rawSrc);
+          const isPlayerHint = playerHostRe.test(abs);
+          const sameOrigin = (() => {
+            try { return new URL(abs).origin === window.location.origin; } catch { return false; }
+          })();
           if (area >= 200 * 120 || isPlayerHint) {
-            iframeCandidates.push({ url: rawSrc, score: area + (isPlayerHint ? 500000 : 0) });
+            iframeCandidates.push({
+              url: abs,
+              referer: frameUrl,
+              score: area + (isPlayerHint ? 500000 : 0) + (sameOrigin ? 0 : 250000)
+            });
           }
         });
-        iframeCandidates.sort((a, b) => b.score - a.score);
 
-        return {
-          title: pageTitle,
-          poster,
-          directMediaUrl: directMedia[0] || '',
-          playerUrl: iframeCandidates[0]?.url || ''
-        };
+        // Eğer bu alt çerçeve zaten bir oynatıcı çerçevesiyse kendini de aday olarak bildir
+        if (!isTop && frameUrl && /^https?:\/\//i.test(frameUrl) && !ignoreRe.test(frameUrl)) {
+          const hasVideoEl = document.querySelector('video') !== null;
+          if (hasVideoEl || playerHostRe.test(frameUrl)) {
+            iframeCandidates.push({
+              url: frameUrl,
+              referer: document.referrer || frameUrl,
+              score: (hasVideoEl ? 900000 : 400000)
+            });
+          }
+        }
+
+        return { isTop, frameUrl, title: pageTitle, poster, mediaCandidates, iframeCandidates };
       }
     });
 
-    return results && results[0] && results[0].result ? results[0].result : null;
+    if (!Array.isArray(results) || results.length === 0) return null;
+
+    let title = '';
+    let poster = '';
+    const allMedia = [];
+    const allIframes = [];
+
+    for (const r of results) {
+      const val = r && r.result;
+      if (!val) continue;
+      if (val.isTop) {
+        if (val.title) title = val.title;
+        if (val.poster) poster = val.poster;
+      }
+      if (Array.isArray(val.mediaCandidates)) allMedia.push(...val.mediaCandidates);
+      if (Array.isArray(val.iframeCandidates)) allIframes.push(...val.iframeCandidates);
+    }
+
+    allMedia.sort((a, b) => b.score - a.score);
+    allIframes.sort((a, b) => b.score - a.score);
+
+    const bestMedia = allMedia[0] || null;
+    const bestIframe = allIframes[0] || null;
+
+    return {
+      title,
+      poster,
+      directMediaUrl: bestMedia ? bestMedia.url : '',
+      playerUrl: bestIframe ? bestIframe.url : '',
+      referer: (bestMedia && bestMedia.referer) || (bestIframe && bestIframe.referer) || tab.url
+    };
   } catch (_) {
+    return null;
+  }
+}
+
+async function getCapturedStreamFromBackground() {
+  try {
+    if (!chrome.tabs || !chrome.runtime) return null;
+    const [tab] = await chrome.tabs.query({ active: true, currentWindow: true });
+    if (!tab || !tab.id) return null;
+    const resp = await chrome.runtime.sendMessage({ type: 'GET_CAPTURED_STREAM', tabId: tab.id });
+    return (resp && resp.stream) ? resp.stream : null;
+  } catch {
     return null;
   }
 }
@@ -608,15 +708,19 @@ async function sendToWebStream(url) {
   if (!url) return;
   showFeedback('Masaüstü uygulamasına aktarılıyor...', 'warning');
   try {
-    // Kullanıcının kendi tarayıcısında açıp doğruladığı aktif sekmeden hazır oynatıcı kaynağını oku
+    // 1. Önce background webRequest tarafından yakalanmış aktif akışı (.m3u8/.mp4 + Referer) al
+    const captured = await getCapturedStreamFromBackground();
+    // 2. Ardından aktif sekmeden başlık, afiş ve yedek iframe bilgilerini oku
     const activeTabMeta = await inspectActiveTabPlayerSource();
+    const directMediaUrl = (captured && captured.url) || (activeTabMeta && activeTabMeta.directMediaUrl) || '';
+    const referer = (captured && captured.referer) || (activeTabMeta && activeTabMeta.referer) || url;
     const payload = {
       url,
       ...(activeTabMeta?.playerUrl ? { playerUrl: activeTabMeta.playerUrl } : {}),
-      ...(activeTabMeta?.directMediaUrl ? { directMediaUrl: activeTabMeta.directMediaUrl } : {}),
+      ...(directMediaUrl ? { directMediaUrl } : {}),
       ...(activeTabMeta?.title ? { title: activeTabMeta.title } : {}),
       ...(activeTabMeta?.poster ? { poster: activeTabMeta.poster } : {}),
-      referer: url
+      referer
     };
 
     const res = await fetch(`${BACKEND_URL}/api/tools/open-web-stream`, {

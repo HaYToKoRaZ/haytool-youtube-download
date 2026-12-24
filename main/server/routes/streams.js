@@ -1809,20 +1809,23 @@ router.post('/tools/extract-web-stream', localhostOnly, async (req, res) => {
     // 1. Kullanıcının kendi tarayıcısında açıp doğruladığı aktif sekmeden doğrudan medya (.m3u8/.mp4) geldiyse
     if (cleanHint?.directMediaUrl && /^https?:\/\//i.test(cleanHint.directMediaUrl)) {
       const mediaUrl = cleanHint.directMediaUrl.trim();
-      const sType = /\.m3u8(\?|$)/i.test(mediaUrl) ? 'm3u8' : 'mp4';
+      const sType = /(\.m3u8(\?|$)|\/m[0-9a-z]\/|\/hls\/|master\.|playlist\.|cdnimg|cdnimage|workers\.dev)/i.test(mediaUrl) ? 'm3u8' : 'mp4';
+      const proxiedUrl = `/api/tools/web-stream-proxy?url=${encodeURIComponent(mediaUrl)}&referer=${encodeURIComponent(hintReferer)}`;
       return res.json({
         success: true,
         sourceUrl: url,
         url,
         title: hintTitle || url,
         poster: hintPoster,
-        streamUrl: mediaUrl,
+        streamUrl: proxiedUrl,
+        directStreamUrl: mediaUrl,
         streamType: sType,
         referer: hintReferer,
         streamReferer: hintReferer,
         allStreams: [{
           label: `Tarayıcı Aktif Akış (${sType.toUpperCase()})`,
-          url: mediaUrl,
+          url: proxiedUrl,
+          rawUrl: mediaUrl,
           type: sType,
           referer: hintReferer
         }]
