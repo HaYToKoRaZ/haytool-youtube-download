@@ -194,7 +194,7 @@ export async function openFileLocation(filePath) {
 export async function deleteAllUnrelated() {
   const isEn = localDb.settings && localDb.settings.lang === 'en';
   if (unrelatedFilesList.length === 0) return;
-  if (!confirm(isEn ? 'Are you sure you want to delete all unrelated files from disk?' : 'Tüm alakasız dosyaları diskten silmek istediğinize emin misiniz?')) {
+  if (!await window.showThemedConfirmDialog(isEn ? 'Are you sure you want to delete all unrelated files from disk?' : 'Tüm alakasız dosyaları diskten silmek istediğinize emin misiniz?')) {
     return;
   }
   
@@ -221,7 +221,7 @@ export async function deleteAllUnrelated() {
 
 export async function deleteEmptyFolder(folderPath) {
   const isEn = localDb.settings && localDb.settings.lang === 'en';
-  if (!confirm(isEn ? 'Are you sure you want to delete this folder from disk?' : 'Bu klasörü diskten silmek istediğinize emin misiniz?')) {
+  if (!await window.showThemedConfirmDialog(isEn ? 'Are you sure you want to delete this folder from disk?' : 'Bu klasörü diskten silmek istediğinize emin misiniz?')) {
     return;
   }
   try {
@@ -248,7 +248,7 @@ export async function deleteAllEmptyFolders() {
   const msg = isEn 
     ? ('Are you sure you want to delete all ' + emptyFoldersList.length + ' abandoned/empty folders?') 
     : ('Tüm ' + emptyFoldersList.length + ' sahipsiz/boş klasörü diskten silmek istediğinize emin misiniz?');
-  if (!confirm(msg)) {
+  if (!await window.showThemedConfirmDialog(msg)) {
     return;
   }
   try {
@@ -292,7 +292,7 @@ export async function runSyncAllAction() {
        '• ' + missingCount + ' adet diskte bulunamayan video kaydı geçmişinizden kaldırılacak\n' +
        '• ' + foldersCount + ' adet boş veya sahipsiz kanal klasörü diskten kaldırılacak\n\n' +
        'Bu toplu işlemi onaylıyor musunuz?');
-if (!confirm(confirmMsg)) return;
+if (!await window.showThemedConfirmDialog(confirmMsg)) return;
 
   try {
     const res = await fetch('/api/tools/fix-files', {
@@ -673,13 +673,13 @@ async function runSelectedComparisonAction(kind) {
   } else if (kind === 'safe' && type === 'missing') {
     body = { action: 'mark-missing-as-not-downloaded', videoIds: selected.map(file => file.id) };
   } else if (kind === 'danger' && type === 'missing') {
-    if (!confirm((t.compare_confirm_delete_history || '{count} kaydı geçmişten silmek istiyor musunuz?').replace('{count}', selected.length))) return;
+    if (!await window.showThemedConfirmDialog((t.compare_confirm_delete_history || '{count} kaydı geçmişten silmek istiyor musunuz?').replace('{count}', selected.length))) return;
     body = { action: 'delete-history-item', videoIds: selected.map(file => file.id) };
   } else if (kind === 'danger' && type === 'folders') {
-    if (!confirm(isEn ? `Delete ${selected.length} folder(s) from disk?` : `${selected.length} klasörü diskten kalıcı olarak silmek istiyor musunuz?`)) return;
+    if (!await window.showThemedConfirmDialog(isEn ? `Delete ${selected.length} folder(s) from disk?` : `${selected.length} klasörü diskten kalıcı olarak silmek istiyor musunuz?`)) return;
     body = { action: 'delete-empty-folders', folderPaths: selected.map(f => f.folderPath) };
   } else if (kind === 'danger') {
-    if (!confirm((t.compare_confirm_delete_disk || '{count} dosyayı diskten kalıcı olarak silmek istiyor musunuz?').replace('{count}', selected.length))) return;
+    if (!await window.showThemedConfirmDialog((t.compare_confirm_delete_disk || '{count} dosyayı diskten kalıcı olarak silmek istiyor musunuz?').replace('{count}', selected.length))) return;
     body = { action: type === 'unrelated' ? 'delete-unrelated-file' : 'delete-untracked-file', filePaths: selected.map(file => file.filePath) };
   } else {
     return;
@@ -771,7 +771,7 @@ export async function fixAllUntracked(actionType) {
       filesToImport
     };
   } else if (actionType === 'delete') {
-    if (!confirm(isEn ? 'Are you sure you want to delete all untracked files from disk?' : 'Tüm yetim dosyaları diskten silmek istediğinize emin misiniz?')) {
+    if (!await window.showThemedConfirmDialog(isEn ? 'Are you sure you want to delete all untracked files from disk?' : 'Tüm yetim dosyaları diskten silmek istediğinize emin misiniz?')) {
       return;
     }
     body = {
@@ -809,7 +809,7 @@ export async function fixAllMissing(actionType) {
       videoIds: missingFilesList.map(f => f.id)
     };
   } else if (actionType === 'delete') {
-    if (!confirm(isEn ? 'Are you sure you want to delete all missing videos from history?' : 'Tüm eksik videoları geçmişten silmek istediğinize emin misiniz?')) {
+    if (!await window.showThemedConfirmDialog(isEn ? 'Are you sure you want to delete all missing videos from history?' : 'Tüm eksik videoları geçmişten silmek istediğinize emin misiniz?')) {
       return;
     }
     body = {
@@ -1501,7 +1501,7 @@ export async function deleteCategory(id) {
     ? 'Are you sure you want to delete this category? Channels in this category will be moved to General.' 
     : 'Bu kategoriyi silmek istediğinize emin misiniz? Bu kategorideki kanallar Genel kategorisine taşınacaktır.';
   
-  if (!confirm(confirmMsg)) return;
+  if (!await window.showThemedConfirmDialog(confirmMsg)) return;
 
   try {
     const res = await fetch(`/api/channels/categories/${id}`, {
@@ -1978,7 +1978,7 @@ window.redownloadDeletedVideo = redownloadDeletedVideo;
  */
 export async function clearDeletedVideosList() {
   const isEn = localDb.settings?.lang === 'en';
-  if (!confirm(isEn ? 'Are you sure you want to clear the deleted videos history?' : 'Silinen videolar listesini temizlemek istediğinizden emin misiniz?')) {
+  if (!await window.showThemedConfirmDialog(isEn ? 'Are you sure you want to clear the deleted videos history?' : 'Silinen videolar listesini temizlemek istediğinizden emin misiniz?')) {
     return;
   }
 

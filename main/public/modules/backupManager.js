@@ -103,7 +103,7 @@ export function downloadSystemBackup(filename) {
 
 export async function deleteSystemBackup(filename) {
   const isEn = localDb.settings && localDb.settings.lang === 'en';
-  if (!confirm(isEn ? `Are you sure you want to delete the backup file "${filename}"?` : `"${filename}" yedek dosyasını silmek istediğinize emin misiniz?`)) {
+  if (!await window.showThemedConfirmDialog(isEn ? `Are you sure you want to delete the backup file "${filename}"?` : `"${filename}" yedek dosyasını silmek istediğinize emin misiniz?`)) {
     return;
   }
 
@@ -131,7 +131,7 @@ export async function uploadBackupFile(event) {
   if (!file) return;
   const isEn = localDb.settings && localDb.settings.lang === 'en';
 
-  if (!confirm(isEn ? `Are you sure you want to restore from "${file.name}"? Current settings and database will be replaced.` : `"${file.name}" dosyasındaki yedeği geri yüklemek istediğinize emin misiniz? Mevcut verilerin üzerine yazılacaktır.`)) {
+  if (!await window.showThemedConfirmDialog(isEn ? `Are you sure you want to restore from "${file.name}"? Current settings and database will be replaced.` : `"${file.name}" dosyasındaki yedeği geri yüklemek istediğinize emin misiniz? Mevcut verilerin üzerine yazılacaktır.`)) {
     event.target.value = '';
     return;
   }
@@ -164,7 +164,7 @@ export async function uploadBackupFile(event) {
 
 export async function restoreSystemBackup(filename) {
   const isEn = localDb.settings && localDb.settings.lang === 'en';
-  if (!confirm(isEn ? `Are you sure you want to restore the backup "${filename}"? Current data will be overwritten.` : `"${filename}" yedeğini geri yüklemek istediğinize emin misiniz? Mevcut verilerin üzerine yazılacaktır.`)) {
+  if (!await window.showThemedConfirmDialog(isEn ? `Are you sure you want to restore the backup "${filename}"? Current data will be overwritten.` : `"${filename}" yedeğini geri yüklemek istediğinize emin misiniz? Mevcut verilerin üzerine yazılacaktır.`)) {
     return;
   }
 

@@ -1179,7 +1179,7 @@ window.saveGistToken = saveGistToken;
 
 export async function deleteGistToken() {
   const isEn = localDb.settings?.lang === 'en';
-  if (!confirm(isEn ? 'Are you sure you want to remove your GitHub Token credentials from this device?' : 'GitHub Token ve bağlantı bilgilerinizi bu bilgisayardan silmek istediğinize emin misiniz?')) return;
+  if (!await window.showThemedConfirmDialog(isEn ? 'Are you sure you want to remove your GitHub Token credentials from this device?' : 'GitHub Token ve bağlantı bilgilerinizi bu bilgisayardan silmek istediğinize emin misiniz?')) return;
 
   if (localDb.settings) {
     localDb.settings.githubToken = '';
@@ -1298,7 +1298,7 @@ export async function logoutYouTube() {
   const t = translations[currentLang] || translations.tr;
 
   const confirmMsg = t.logout_youtube_confirm || 'YouTube oturumunu kapatmak ve yerel çerezleri temizlemek istediğinizden emin misiniz?';
-  if (!confirm(confirmMsg)) return;
+  if (!await window.showThemedConfirmDialog(confirmMsg)) return;
 
   showToast(currentLang === 'en' ? 'Signing out of YouTube...' : 'YouTube oturumu kapatılıyor...', 'info');
 
@@ -1880,7 +1880,7 @@ export async function onTtsVoiceSelectChange(voiceId) {
   }
 
   const msg = (t.tts_voice_install_confirm || 'Bu ses paketi (~{size} MB) şimdi indirilsin mi?').replace('{size}', String(entry.sizeMB));
-  if (!window.confirm(msg)) {
+  if (!await window.showThemedConfirmDialog(msg)) {
     checkTtsStatusInUI();
     return;
   }

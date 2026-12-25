@@ -114,7 +114,7 @@ export async function pauseMergeQueue() {
 export async function discardPendingMergeVideo(videoId) {
   if (!videoId) return;
   const t = getT();
-  if (!window.confirm(t.confirm_discard_pending_merge)) return;
+  if (!await window.showThemedConfirmDialog(t.confirm_discard_pending_merge)) return;
   try {
     selectedMergeIds.delete(String(videoId));
     mergeProgressMap.delete(String(videoId));

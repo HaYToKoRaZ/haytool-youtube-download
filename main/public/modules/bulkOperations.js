@@ -202,7 +202,7 @@ export async function executeDownloadedBulkDelete() {
     ? `Are you sure you want to delete the selected ${videoIds.length} video(s)?`
     : `Seçilen ${videoIds.length} videoyu silmek istediğinize emin misiniz?`;
     
-  if (!confirm(confirmMsg)) return;
+  if (!await window.showThemedConfirmDialog(confirmMsg)) return;
   
   try {
     const response = await fetch('/api/history/bulk-delete', {
@@ -352,7 +352,7 @@ export async function executeHistoryBulkHide() {
     ? `Are you sure you want to hide the selected ${videoIds.length} video(s)?`
     : `Seçilen ${videoIds.length} videoyu gizlemek istediğinize emin misiniz?`;
     
-  if (!confirm(confirmMsg)) return;
+  if (!await window.showThemedConfirmDialog(confirmMsg)) return;
   
   try {
     const response = await fetch('/api/history/bulk-hide', {

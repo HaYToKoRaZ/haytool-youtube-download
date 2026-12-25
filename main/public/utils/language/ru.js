@@ -1355,5 +1355,10 @@ export const ru = {
   dl_quality_all: "Все качества",
   dl_quality_filter_title: "Фильтр по разрешению",
   dl_quality_unknown: "Неизвестно",
-  btn_open_facebook: "Открыть в Facebook"
+  btn_open_facebook: "Открыть в Facebook",
+  dialog_confirm_title: "Подтверждение",
+  dialog_prompt_title: "Ввод",
+  dialog_btn_confirm: "Подтвердить",
+  dialog_btn_cancel: "Отмена",
+  dialog_btn_close: "Закрыть"
 };

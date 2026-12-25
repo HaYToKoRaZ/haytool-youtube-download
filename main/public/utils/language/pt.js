@@ -1355,5 +1355,10 @@ export const pt = {
   dl_quality_all: "Todas as qualidades",
   dl_quality_filter_title: "Filtrar por resolução",
   dl_quality_unknown: "Desconhecido",
-  btn_open_facebook: "Abrir no Facebook"
+  btn_open_facebook: "Abrir no Facebook",
+  dialog_confirm_title: "Confirmar",
+  dialog_prompt_title: "Entrada",
+  dialog_btn_confirm: "Confirmar",
+  dialog_btn_cancel: "Cancelar",
+  dialog_btn_close: "Fechar"
 };

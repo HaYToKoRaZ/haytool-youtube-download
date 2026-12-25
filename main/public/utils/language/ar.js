@@ -1355,5 +1355,10 @@ export const ar = {
   dl_quality_all: "كل الجودات",
   dl_quality_filter_title: "تصفية حسب الدقة",
   dl_quality_unknown: "غير معروف",
-  btn_open_facebook: "فتح في Facebook"
+  btn_open_facebook: "فتح في Facebook",
+  dialog_confirm_title: "تأكيد",
+  dialog_prompt_title: "إدخال",
+  dialog_btn_confirm: "تأكيد",
+  dialog_btn_cancel: "إلغاء",
+  dialog_btn_close: "إغلاق"
 };

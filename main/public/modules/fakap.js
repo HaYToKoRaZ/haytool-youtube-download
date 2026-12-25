@@ -234,7 +234,7 @@ export async function deleteFakapVideoById(id) {
   const lang = (window.localDb?.settings && window.localDb.settings.lang) || 'tr';
   const t = (window.translations && (window.translations[lang] || window.translations.tr)) || {};
   const confirmMsg = t.fakap_delete_confirm || 'Bu Fakap yedek kaydını ve dosyasını silmek istediğinize emin misiniz?';
-  if (!confirm(confirmMsg)) return;
+  if (!await window.showThemedConfirmDialog(confirmMsg)) return;
 
   try {
     const res = await fetch(`/api/fakap/video/${id}`, { method: 'DELETE' });
@@ -288,7 +288,7 @@ export async function resetFakapAll() {
   const lang = (window.localDb?.settings && window.localDb.settings.lang) || 'tr';
   const t = (window.translations && (window.translations[lang] || window.translations.tr)) || {};
   const msg = t.fakap_reset_confirm || 'Fakap listesindeki TÜM kayıtlar ve indirilen dosyalar silinecek. Emin misiniz?';
-  if (!confirm(msg)) return;
+  if (!await window.showThemedConfirmDialog(msg)) return;
   try {
     const res = await fetch('/api/fakap/reset', { method: 'POST' });
     const data = await res.json();
@@ -312,7 +312,7 @@ export async function enableAllFakapChannels() {
   const lang = (window.localDb?.settings && window.localDb.settings.lang) || 'tr';
   const t = (window.translations && (window.translations[lang] || window.translations.tr)) || {};
   const msg = t.fakap_enable_all_confirm || 'Tüm kanallarda Fakap açılacak. Yalnızca bu andan sonra yayınlanan videolar yedeklenir. Emin misiniz?';
-  if (!confirm(msg)) return;
+  if (!await window.showThemedConfirmDialog(msg)) return;
   try {
     const res = await fetch('/api/fakap/channels/enable-all', { method: 'POST' });
     const data = await res.json();
@@ -334,7 +334,7 @@ export async function disableAllFakapChannels() {
   const lang = (window.localDb?.settings && window.localDb.settings.lang) || 'tr';
   const t = (window.translations && (window.translations[lang] || window.translations.tr)) || {};
   const msg = t.fakap_disable_all_confirm || 'Tüm kanallarda Fakap kapatılacak. Emin misiniz?';
-  if (!confirm(msg)) return;
+  if (!await window.showThemedConfirmDialog(msg)) return;
   try {
     const res = await fetch('/api/fakap/channels/disable-all', { method: 'POST' });
     const data = await res.json();

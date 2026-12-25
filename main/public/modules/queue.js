@@ -224,7 +224,7 @@ window.handleDragEnd = handleDragEnd;
  * @param {string} videoId İptal edilecek video ID'si
  */
 export async function cancelDownload(videoId) {
-  if (!confirm('Bu indirme işlemini iptal etmek istediğinizden emin misiniz?')) return;
+  if (!await window.showThemedConfirmDialog('Bu indirme işlemini iptal etmek istediğinizden emin misiniz?')) return;
   
   try {
     showToast('İndirme iptal ediliyor...', 'info');
@@ -247,7 +247,7 @@ window.cancelDownload = cancelDownload;
  * Tüm aktif ve kuyruktaki indirmeleri iptal eder.
  */
 export async function cancelAllDownloads() {
-  if (!confirm('Tüm aktif ve kuyruktaki indirmeleri iptal etmek istediğinize emin misiniz?')) return;
+  if (!await window.showThemedConfirmDialog('Tüm aktif ve kuyruktaki indirmeleri iptal etmek istediğinize emin misiniz?')) return;
   
   try {
     showToast('Tüm indirmeler iptal ediliyor...', 'info');
@@ -295,7 +295,7 @@ window.cancelQueuedVideo = cancelQueuedVideo;
 export async function cancelAllQueued() {
   const currentLang = localStorage.getItem('haytool_user_lang') || 'tr';
   const isEn = currentLang === 'en';
-  if (!confirm(isEn ? 'Are you sure you want to cancel all queued videos?' : 'Kuyruktaki tüm videoları iptal etmek istediğinizden emin misiniz?')) return;
+  if (!await window.showThemedConfirmDialog(isEn ? 'Are you sure you want to cancel all queued videos?' : 'Kuyruktaki tüm videoları iptal etmek istediğinizden emin misiniz?')) return;
   
   try {
     showToast(isEn ? 'Cancelling all queued videos...' : 'Tüm kuyruk iptal ediliyor...', 'info');
@@ -325,7 +325,7 @@ export async function pasteAndDownload() {
   const youtubeRegex = /(?:youtu\.be\/|youtube\.com\/(?:embed\/|v\/|watch\?v=|watch\?.+&v=|shorts\/))([^?&"'>\s]{11})/;
   
   if (!urlText || !youtubeRegex.test(urlText)) {
-    urlText = prompt('Lütfen indirmek istediğiniz YouTube video linkini buraya yapıştırın:');
+    urlText = await window.showThemedPromptDialog('Lütfen indirmek istediğiniz YouTube video linkini buraya yapıştırın:');
     if (!urlText) return;
     urlText = urlText.trim();
   }
@@ -682,7 +682,7 @@ export async function clearAllFailedVideos() {
   }
 
   const confirmMsg = t.btn_clear_failed_confirm || (isEn ? 'Are you sure you want to clear all failed downloads?' : 'Tüm hata veren indirme kayıtlarını temizlemek istediğinize emin misiniz?');
-  if (!confirm(confirmMsg)) return;
+  if (!await window.showThemedConfirmDialog(confirmMsg)) return;
 
   const failedIds = failedItems.map(f => f.id);
   const failedIdsSet = new Set(failedIds);

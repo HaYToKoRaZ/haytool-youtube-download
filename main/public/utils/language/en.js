@@ -1356,5 +1356,10 @@ export const en = {
   dl_quality_all: "All Qualities",
   dl_quality_filter_title: "Filter by Resolution",
   dl_quality_unknown: "Unknown",
-  btn_open_facebook: "Open in Facebook"
+  btn_open_facebook: "Open in Facebook",
+  dialog_confirm_title: "Confirm",
+  dialog_prompt_title: "Input",
+  dialog_btn_confirm: "Confirm",
+  dialog_btn_cancel: "Cancel",
+  dialog_btn_close: "Close"
 };

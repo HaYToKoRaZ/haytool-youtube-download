@@ -160,7 +160,7 @@ export async function deleteChannel(id) {
     ? 'Are you sure you want to unfollow this channel?' 
     : 'Bu kanalı takipten çıkarmak istediğinizden emin misiniz?';
     
-  if (!confirm(confirmMsg)) return;
+  if (!await window.showThemedConfirmDialog(confirmMsg)) return;
   
   try {
     const res = await fetch(`/api/channels/${id}`, { method: 'DELETE' });
@@ -672,7 +672,7 @@ export function initAddChannelForm() {
       const inputVal = channelInput ? channelInput.value.trim() : '';
       if (!inputVal) return;
 
-      const downloadShorts = confirm('Bu kanal için Shorts videoları da otomatik indirilsin mi? (İptal seçilirse Shorts videoları otomatik indirilmeyecektir)');
+      const downloadShorts = await window.showThemedConfirmDialog('Bu kanal için Shorts videoları da otomatik indirilsin mi? (İptal seçilirse Shorts videoları otomatik indirilmeyecektir)');
 
       if (addChannelBtn) {
         addChannelBtn.disabled = true;

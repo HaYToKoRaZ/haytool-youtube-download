@@ -64,7 +64,8 @@ export function hasCookieFileOnDisk() {
 /**
  * Türkçe Açıklama: Oturum kırmızıya düştüğünde masaüstü uygulamasındaki izole YouTube oturum penceresini
  * tamamen görünmez (ekran dışı, görev çubuğunda görünmez, odak çalmaz) olarak açar.
- * Oyun Modu açıkken yenileme yapmaz; indirmeleri 360p koruması için duraklatır.
+ * Pencere açmadığı ve odak çalmadığı için Oyun Modu açıkken de güvenle çalışır;
+ * yenileme sırasında indirmeleri 360p koruması için kısa süreli duraklatır.
  * @param {string} [reason='']
  * @param {{ bypassCooldown?: boolean }} [opts={}]
  * @returns {boolean} Görünmez pencere tetiklendiyse true
@@ -81,17 +82,7 @@ export function triggerAutoYouTubeLoginWindow(reason = '', opts = {}) {
   } catch (e) {}
 
   const reasonSuffix = reason ? ` (${reason})` : '';
-
-  // Oyun Modu açıkken hiçbir arka plan tarayıcı/pencere açılmaz; indirmeler 360p koruması için duraklatılır
-  if (isGameModeActive()) {
-    try { _queueHooks.pauseForCookieRecovery?.('game_mode'); } catch (_) {}
-    addTerminalLog(`[Çerez Sağlık] Oyun Modu açıkken YouTube oturumu düştü${reasonSuffix}; yenileme ertelendi ve indirmeler 360p koruması için duraklatıldı. Oyun Modu kapanınca veya oturum yenilenince devam edecek.`, 'warning');
-    broadcast('status_log', {
-      message: 'Oyun Modu açıkken YouTube oturumu düştü — indirmeler duraklatıldı. Oyun bitince veya oturumu yenileyince devam edecek.',
-      type: 'warning'
-    });
-    return false;
-  }
+  const gameModeSuffix = isGameModeActive() ? ' [Oyun Modu aktif - penceresiz sessiz mod]' : '';
 
   const now = Date.now();
   if (!opts.bypassCooldown && (now - lastAutoLoginWindowAt < AUTO_LOGIN_WINDOW_COOLDOWN_MS)) {
@@ -107,7 +98,7 @@ export function triggerAutoYouTubeLoginWindow(reason = '', opts = {}) {
 
   lastAutoLoginWindowAt = now;
   try { _queueHooks.pauseForCookieRecovery?.('cookie_refresh'); } catch (_) {}
-  addTerminalLog(`[Çerez Sağlık] YouTube oturumu düştü${reasonSuffix}; görünmez arka plan çerez yenileme başlatılıyor (ekrana pencere çıkmaz)...`, 'warning');
+  addTerminalLog(`[Çerez Sağlık] YouTube oturumu düştü${reasonSuffix}${gameModeSuffix}; görünmez arka plan çerez yenileme başlatılıyor (ekrana pencere çıkmaz)...`, 'warning');
   broadcast('status_log', {
     message: 'YouTube oturumu düştü — arka planda görünmez çerez yenileme başlatıldı...',
     type: 'info'
@@ -150,7 +141,7 @@ export function publishCookieHealth(healthy, options = {}) {
 
   if (options.pauseDownloads !== false && hasCookieFileOnDisk()) {
     try {
-      _queueHooks.pauseForCookieRecovery?.(isGameModeActive() ? 'game_mode' : 'cookie_dropped');
+      _queueHooks.pauseForCookieRecovery?.('cookie_dropped');
     } catch (_) {}
   }
 
@@ -182,17 +173,12 @@ export function simulateCookieDropForTest() {
   const gameMode = isGameModeActive();
   addTerminalLog('[Çerez Test] Simülasyon başlatıldı: YouTube oturumu düşmüş varsayılıyor...', 'warning');
   publishCookieHealth(false, { autoOpen: true, bypassCooldown: true, reason: 'cookietest simülasyonu' });
-  if (gameMode) {
-    return {
-      ok: true,
-      gameMode: true,
-      message: '[Çerez Test] Oyun Modu AÇIK olduğu için yenileme penceresi açılmadı ve indirmeler 360p korumasıyla duraklatıldı. Oyun Modunu kapatınca otomatik yenilenip devam edecek.'
-    };
-  }
   return {
     ok: true,
-    gameMode: false,
-    message: '[Çerez Test] Görünmez oturum yenileme tetiklendi (ekrana pencere çıkmaz). 5-15 sn içinde wv2_debug.log ve üst bar rozetinde sonucu görebilirsiniz.'
+    gameMode,
+    message: gameMode
+      ? '[Çerez Test] Oyun Modu AÇIK olsa da penceresiz/odak çalmayan görünmez oturum yenileme tetiklendi. 5-15 sn içinde wv2_debug.log ve üst bar rozetinde sonucu görebilirsiniz.'
+      : '[Çerez Test] Görünmez oturum yenileme tetiklendi (ekrana pencere çıkmaz). 5-15 sn içinde wv2_debug.log ve üst bar rozetinde sonucu görebilirsiniz.'
   };
 }
 
@@ -217,11 +203,8 @@ export async function waitForStartupCookieCheck(timeoutMs = 12000) {
         return state;
       }
 
-      // Oturum gerçekten düşmüş: 360p koruması için kuyruğu duraklat ve (Oyun Modu kapalıysa) görünmez yenilemeyi bekle
+      // Oturum gerçekten düşmüş: 360p koruması için kuyruğu duraklat ve görünmez yenilemeyi bekle (Oyun Modu açıkken de odak çalmaz)
       publishCookieHealth(false, { autoOpen: true, reason: 'açılış 360p koruması' });
-      if (isGameModeActive()) {
-        return 'paused_game_mode';
-      }
 
       const deadline = Date.now() + Math.max(3000, timeoutMs);
       while (Date.now() < deadline) {

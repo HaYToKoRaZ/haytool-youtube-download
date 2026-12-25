@@ -140,6 +140,11 @@ window.toggleTheaterMode = toggleTheaterMode;
 window.injectTheaterModeButtonToPlyr = injectTheaterModeButtonToPlyr;
 window.isTheaterMode = isTheaterMode;
 
+// Temalı onay ve metin giriş pencereleri (native confirm/prompt yerine)
+import { showThemedConfirmDialog, showThemedPromptDialog } from './modules/themedDialogs.js';
+window.showThemedConfirmDialog = showThemedConfirmDialog;
+window.showThemedPromptDialog = showThemedPromptDialog;
+
 // Özel Sağ Tık Bağlam Menüsü ve Fare Orta Tuşu Modülü
 import { initContextMenu, closeContextMenu, toggleAppFullscreen } from './modules/contextMenu.js';
 window.initContextMenu = initContextMenu;
@@ -447,7 +452,7 @@ window.resetDownloadEngine = async function() {
   const currentLang = localStorage.getItem('haytool_user_lang') || 'tr';
   const t = translations[currentLang] || translations.tr;
   const msg = t.reset_engine_confirm || 'İndirme motoru ve askıdaki süreç kilitleri sıfırlanacak. Devam etmek istiyor musunuz?';
-  if (!confirm(msg)) return;
+  if (!await window.showThemedConfirmDialog(msg)) return;
 
   try {
     const res = await fetch('/api/queue/reset-engine', { method: 'POST' });
@@ -4731,7 +4736,7 @@ window.updateInlinePlayerMetadata = function(videoObj) {
       if (isCompleted) {
         btnRedownload.style.display = 'inline-flex';
         btnRedownload.onclick = async () => {
-          if (!confirm(localDb.settings?.lang === 'en' 
+          if (!await window.showThemedConfirmDialog(localDb.settings?.lang === 'en' 
             ? 'Are you sure you want to delete this video and download it again from scratch?' 
             : 'Bu videoyu silip baştan indirmek istediğinizden emin misiniz?')) {
             return;
@@ -8499,7 +8504,7 @@ window.copyExtAddress = function(text, btnEl) {
     }
   }).catch(() => {
     // Fallback prompt
-    prompt('Adresi kopyalayın:', text);
+    window.showThemedPromptDialog('Adresi kopyalayın:', text);
   });
 };
 
@@ -8732,7 +8737,7 @@ window.shareVideoLink = async function(videoId) {
       await navigator.clipboard.writeText(shareUrl);
       showToast(t.share_link_copied || (isEn ? 'Link copied to clipboard!' : 'Bağlantı panoya kopyalandı!'), 'success');
     } catch (e) {
-      prompt(isEn ? 'Copy link:' : 'Bağlantıyı kopyalayın:', shareUrl);
+      await window.showThemedPromptDialog(isEn ? 'Copy link:' : 'Bağlantıyı kopyalayın:', shareUrl);
     }
   } else {
     showToast(isEn ? 'Share link not available.' : 'Paylaşılacak bağlantı bulunamadı.', 'warning');

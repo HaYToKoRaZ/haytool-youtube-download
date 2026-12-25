@@ -1356,5 +1356,10 @@ export const tr = {
   dl_quality_all: "Tüm Kaliteler",
   dl_quality_filter_title: "Çözünürlüğe Göre Filtrele",
   dl_quality_unknown: "Belirsiz",
-  btn_open_facebook: "Facebook'ta Aç"
+  btn_open_facebook: "Facebook'ta Aç",
+  dialog_confirm_title: "Onay",
+  dialog_prompt_title: "Bilgi Girişi",
+  dialog_btn_confirm: "Onayla",
+  dialog_btn_cancel: "İptal",
+  dialog_btn_close: "Kapat"
 };

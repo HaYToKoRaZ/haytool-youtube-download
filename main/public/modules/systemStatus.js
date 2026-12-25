@@ -73,7 +73,7 @@ export async function triggerDiskSync(mode = 'fast') {
     const confirmMsg = isEn
       ? "Full Media Analysis will force FFprobe inspection on ALL videos on disk. On mechanical HDDs, this will cause heavy disk read activity and may take several minutes. Do you want to proceed?"
       : "Tam FFprobe Analizi, diskteki TÜM videoları tek tek baştan sona okuyarak FFprobe ile tarar. Mekanik HDD sürücülerde yoğun disk okuması oluşturur ve birkaç dakika sürebilir. Devam etmek istiyor musunuz?";
-    if (!window.confirm(confirmMsg)) {
+    if (!await window.showThemedConfirmDialog(confirmMsg)) {
       return;
     }
   }
@@ -241,7 +241,7 @@ export async function triggerDiskSyncFromPopover() {
              `• ${emptyFolders.length} adet boş kanal klasörü diskten kaldırılacak\n\n` +
              `Bu toplu işlemi onaylıyor musunuz?`);
 
-        if (confirm(confirmMsg)) {
+        if (await window.showThemedConfirmDialog(confirmMsg)) {
           const fixRes = await fetch('/api/tools/fix-files', {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
