@@ -1314,6 +1314,30 @@ function updateUI(db) {
     window._youtubeAuthChecked = true;
     window.checkYouTubeAuthStatus();
   }
+
+  // Son açık yerleşik oynatıcıyı (uygulama/PC beklenmedik kapandıysa) İndirilenler'de duraklatılmış olarak geri yükle
+  if (!window._didRestoreLastActivePlayer && Array.isArray(db.history) && db.history.length > 0) {
+    window._didRestoreLastActivePlayer = true;
+    try {
+      const savedActiveVid = localStorage.getItem('haytool_last_active_player_id');
+      if (savedActiveVid) {
+        const savedItem = db.history.find(h => h.id === savedActiveVid && h.status === 'completed' && h.fileMissing !== true);
+        if (savedItem && typeof window.playVideoEmbedded === 'function') {
+          setTimeout(() => {
+            if (typeof switchTab === 'function') switchTab('downloaded');
+            window.playVideoEmbedded(savedActiveVid, null, true, false);
+            if (typeof showToast === 'function') {
+              const restoreLang = localDb?.settings?.lang || currentLang || 'tr';
+              const restoreT = translations[restoreLang] || translations.tr;
+              showToast(restoreT.session_restored_paused || 'Son açık video geri yüklendi (Duraklatıldı).', 'info');
+            }
+          }, 150);
+        } else {
+          localStorage.removeItem('haytool_last_active_player_id');
+        }
+      }
+    } catch (_) {}
+  }
   
   const qualityNames = {
     best: t.status_best_quality || 'En Yüksek',
@@ -2010,7 +2034,9 @@ function updateUI(db) {
             const durationStr = video.duration || '--:--';
             const rawError = video.error || '';
             const classifiedErr = classifyDownloadError(rawError, t);
-            const shortError = classifiedErr.shortLabel;
+            const shortError = classifiedErr.detailText
+              ? `${classifiedErr.shortLabel}: ${classifiedErr.detailText}`
+              : classifiedErr.shortLabel;
             const errorTooltip = classifiedErr.fullTooltip;
 
             if (viewMode === 'table') {
@@ -3008,6 +3034,13 @@ window.downloadVideoManual = async function(videoId) {
   const title = item ? item.title : 'Bilinmeyen Video';
   const channelName = item ? item.channelName : 'Manuel İndirme';
   const channelId = item ? item.channelId : 'manual';
+
+  if (item && (item.status === 'upcoming' || item.duration === 'upcoming')) {
+    const lang = (localDb.settings && localDb.settings.lang) || 'tr';
+    const t = (typeof translations !== 'undefined' && translations[lang]) || {};
+    showToast(t.upcoming_download_blocked || 'Bu video henüz yayınlanmadı (Prömiyer). Yayın zamanı geldiğinde indirilebilir.', 'warning');
+    return;
+  }
 
   try {
     showToast(`İndirme başlatılıyor: ${title}`, 'info');
@@ -4770,6 +4803,7 @@ window.updateInlinePlayerMetadata = function(videoObj) {
   };
 
   if (isInline) {
+    try { localStorage.setItem('haytool_last_active_player_id', videoId); } catch (_) {}
     // 1. Modal oynatıcıyı kapat/gizle
     const modal = document.getElementById('player-modal');
     if (modal) modal.classList.add('hidden');
@@ -5081,6 +5115,7 @@ window.updateInlinePlayerMetadata = function(videoObj) {
             window.savePlaybackPosition(currentPlayingVideoId, videoPlayerInstance.currentTime, videoPlayerInstance.duration, true);
           });
           videoPlayerInstance.on('ended', () => {
+            try { localStorage.removeItem('haytool_last_active_player_id'); } catch (_) {}
             sendPlayerActivity(false);
             autoSyncWatchtimeHelper(currentPlayingVideoId, videoPlayerInstance.currentTime, true);
             window.savePlaybackPosition(currentPlayingVideoId, 0, videoPlayerInstance.duration, true);
@@ -5289,6 +5324,7 @@ window.closeInlinePlayer = function(skipWatchSync = false) {
 
   currentPlayingVideoId = null;
   seekedForCurrentVideo = false;
+  try { localStorage.removeItem('haytool_last_active_player_id'); } catch (_) {}
 };
 
 /**

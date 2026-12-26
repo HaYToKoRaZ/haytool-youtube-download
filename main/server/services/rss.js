@@ -2211,6 +2211,13 @@ export async function checkPendingLiveStreams() {
     console.log(`[CANLI YAYIN] ${pendingItems.length} beklemedeki yaklaşan/canlı yayın denetleniyor...`);
 
     for (const item of pendingItems) {
+      // Planlı prömiyer saatine 30 dakikadan fazla varsa gereksiz yoklama ve liveCheckFailCount artışı yapma.
+      if (item.status === 'upcoming' && item.upcomingStartTimestamp) {
+        const schedMs = new Date(item.upcomingStartTimestamp).getTime();
+        if (!isNaN(schedMs) && (schedMs - Date.now()) > 30 * 60 * 1000) {
+          continue;
+        }
+      }
       try {
         const result = await fetchVideoDuration(item.id);
 
@@ -2306,8 +2313,13 @@ export async function checkPendingLiveStreams() {
           }
 
           if (result.duration === 'upcoming') {
-            // Geçmişte sahte "Üyelere özel" hatasıyla 'ignored' kalmış bekleme odalarını temizle
-            if (item.status === 'ignored' || item.error) {
+            // Planlı yayın saatini kaydet; geçmişte sahte hatayla 'ignored' veya 'failed' kalmış prömiyerleri temizle
+            const needsUpdate = (
+              item.status === 'ignored' ||
+              item.status === 'failed' ||
+              (result.upcomingStartTimestamp && item.upcomingStartTimestamp !== result.upcomingStartTimestamp)
+            );
+            if (needsUpdate) {
               const release = await acquireDbLock();
               try {
                 const freshDb = readDb();
@@ -2315,7 +2327,12 @@ export async function checkPendingLiveStreams() {
                 if (target) {
                   target.status = 'upcoming';
                   target.duration = 'upcoming';
-                  delete target.error;
+                  if (result.upcomingStartTimestamp) {
+                    target.upcomingStartTimestamp = result.upcomingStartTimestamp;
+                  }
+                  if (item.status === 'ignored' || item.status === 'failed') {
+                    delete target.error;
+                  }
                   target.liveCheckFailCount = 0;
                   writeDb(freshDb);
                   broadcast('db_update', freshDb);

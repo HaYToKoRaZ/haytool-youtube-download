@@ -35,6 +35,14 @@ export function extractTechnicalSummary(rawError) {
   return candidate.length > 160 ? candidate.substring(0, 160) + '...' : candidate;
 }
 
+function extractCleanErrorText(rawLine) {
+  if (!rawLine) return '';
+  return String(rawLine)
+    .replace(/^ERROR:\s*/i, '')
+    .replace(/^\[[^\]]+\]\s*[a-zA-Z0-9_-]{6,64}:\s*/, '')
+    .trim();
+}
+
 /**
  * Ham indirme hatasını sınıflandırır ve aktif dil sözlüğüne (t) göre anlaşılır mesaj döndürür.
  * @param {string} rawError
@@ -93,6 +101,10 @@ export function classifyDownloadError(rawError, t = {}) {
   ) {
     code = 'private_removed';
   } else if (
+    /\b\d+\s+(saniye|dakika|saat|g[üu]n|hafta|ay|y[ıi]l)\s+sonra\s+yay[ıi]nda\b|sonra\s+yay[ıi]nda|premieres\s+(in|on)|will\s+begin\s+in|this\s+live\s+event\s+will\s+begin|hen[üu]z\s+yay[ıi]nlanmad[ıi]/i.test(nonWarningText || raw)
+  ) {
+    code = 'upcoming';
+  } else if (
     /canl[ıi]\s*(yay[ıi]n|etkinlik)|live stream|live event|waiting_live/i.test(nonWarningText || raw)
   ) {
     code = 'live_stream';
@@ -143,6 +155,10 @@ export function classifyDownloadError(rawError, t = {}) {
       title: t.err_private_removed_title || 'Video Gizli / Silinmiş',
       hint: t.err_private_removed_hint || 'Bu video YouTube üzerinden kaldırılmış, gizliye alınmış veya bölge kısıtlamasına takılmış.'
     },
+    upcoming: {
+      title: t.err_upcoming_title || 'Henüz Yayınlanmadı (Prömiyer)',
+      hint: t.err_upcoming_hint || 'Bu video henüz yayınlanmadı. Yayın zamanı geldiğinde otomatik olarak indirilebilir olacaktır.'
+    },
     live_stream: {
       title: t.err_live_stream_title || 'Canlı Yayın İşleniyor',
       hint: t.err_live_stream_hint || 'Canlı yayın henüz devam ediyor veya YouTube tarafından işleniyor. Tamamlandığında otomatik indirilecektir.'
@@ -164,6 +180,10 @@ export function classifyDownloadError(rawError, t = {}) {
   const selected = defaults[code] || defaults.unknown;
   const shortLabel = selected.title;
   const hint = selected.hint;
+  const cleanDetail = extractCleanErrorText(techSummary);
+  const detailText = (code === 'upcoming' || code === 'unknown') && cleanDetail && cleanDetail !== shortLabel
+    ? (cleanDetail.length > 72 ? cleanDetail.substring(0, 72) + '...' : cleanDetail)
+    : '';
 
   let fullTooltip = hint;
   if (techSummary && techSummary !== hint && techSummary !== shortLabel) {
@@ -173,6 +193,7 @@ export function classifyDownloadError(rawError, t = {}) {
   return {
     code,
     shortLabel,
+    detailText,
     hint,
     techSummary,
     fullTooltip

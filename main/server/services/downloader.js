@@ -900,6 +900,24 @@ export class DownloadQueue {
 
       const rawYtId = video.originalId || (video.id.startsWith('fakap_') ? video.id.replace(/^fakap_/, '') : video.id);
       let historyItem = db.history.find(h => h.id === video.id);
+
+      const upcomingRef = video.upcomingStartTimestamp || historyItem?.upcomingStartTimestamp;
+      const upcomingMs = upcomingRef ? new Date(upcomingRef).getTime() : 0;
+      const isFutureUpcoming = (
+        (video.duration === 'upcoming' || video.status === 'upcoming' || historyItem?.duration === 'upcoming' || historyItem?.status === 'upcoming') &&
+        (!upcomingMs || upcomingMs > Date.now())
+      );
+      if (isFutureUpcoming) {
+        if (historyItem) {
+          historyItem.status = 'upcoming';
+          historyItem.duration = 'upcoming';
+          if (upcomingRef) historyItem.upcomingStartTimestamp = upcomingRef;
+          writeDb(db);
+          broadcast('db_update', readDb());
+        }
+        addTerminalLog(`[Prömiyer Koruması] "${video.title}" henüz yayınlanmadığı için indirme kuyruğuna alınmadı (takipte tutuluyor).`, 'info');
+        return;
+      }
       if (!historyItem) {
         historyItem = {
           id: video.id,
@@ -1626,6 +1644,22 @@ export class DownloadQueue {
 
     const db = readDb();
     const settings = db.settings;
+
+    const upcomingCheckItem = db.history.find(h => h.id === video.id);
+    const upcomingSchedRef = video.upcomingStartTimestamp || upcomingCheckItem?.upcomingStartTimestamp;
+    const upcomingSchedMs = upcomingSchedRef ? new Date(upcomingSchedRef).getTime() : 0;
+    if (
+      (video.duration === 'upcoming' || video.status === 'upcoming' || upcomingCheckItem?.duration === 'upcoming') &&
+      (!upcomingSchedMs || upcomingSchedMs > Date.now())
+    ) {
+      updateHistoryItem(video.id, { status: 'upcoming', duration: 'upcoming', progress: 0, speed: '', eta: '' });
+      this.activeDownloads = Math.max(0, this.activeDownloads - 1);
+      this.notifyTrayState();
+      addTerminalLog(`[Prömiyer Koruması] "${video.title}" henüz yayınlanmadığı için yt-dlp başlatılmadı.`, 'info');
+      broadcast('db_update', readDb());
+      this.process();
+      return;
+    }
 
     const tempInfo = getTempSpaceInfo();
     if (tempInfo.low) {
@@ -2440,6 +2474,7 @@ export class DownloadQueue {
             : `Bu video Katıl (Üyelere Özel) içeriğidir. İndirebilmek için kanala Katıl üyesi olmanız ve Ayarlar sekmesinden "Premium Çerez Tarayıcısı" seçeneğini aktif yapmanız gerekmektedir.`;
         }
 
+        let isUpcomingPremiereError = /\b\d+\s+(saniye|dakika|saat|g[üu]n|hafta|ay|y[ıi]l)\s+sonra\s+yay[ıi]nda\b|sonra\s+yay[ıi]nda|premieres\s+(in|on)|will\s+begin\s+in|this\s+live\s+event\s+will\s+begin/i.test(userFriendlyError) || /\b\d+\s+(saniye|dakika|saat|g[üu]n|hafta|ay|y[ıi]l)\s+sonra\s+yay[ıi]nda\b|premieres\s+(in|on)|will\s+begin\s+in|this\s+live\s+event\s+will\s+begin/i.test(errorOutput);
         let isLiveProcessingError = /live stream (has ended|recording is still processing|is currently live)|this live event will begin|this video is a live stream|processing stream|The downloaded file is empty|Post-Live Manifestless mode|No such file or directory.*\.part-Frag|canl[ıi] etkinlik.*ba[şs]layacak|canl[ıi] yay[ıi]n.*(ba[şs]layacak|i[şs]leniyor|i[şs]len|devam ediyor|s[üu]r[üu]yor)|bu canl[ıi]|yay[ıi]n.*sonra ba[şs]layacak/i.test(userFriendlyError);
         let isTransientHttpError = /HTTP Error 403|HTTP Error 503|HTTP Error 429|Service Unavailable|Forbidden/i.test(userFriendlyError);
         let isGeoBlockedVideo = (/yasal|alan ad|country\'s domain|not available in your country|Geo-blocked|b[öo\uFFFD]lge|unavailable|kullan[ıi\uFFFD]lam/i.test(userFriendlyError) || /yasal|alan ad|country\'s domain|not available in your country|Geo-blocked|unavailable/i.test(errorOutput)) && !/Private video|Gizli video|This is a private video/i.test(userFriendlyError);
@@ -2468,7 +2503,29 @@ export class DownloadQueue {
           }
         }
 
-        if (isLiveProcessingError) {
+        if (isUpcomingPremiereError) {
+          if (isDeferMerge && deferStagingDir && fs.existsSync(deferStagingDir)) {
+            try {
+              fs.rmSync(deferStagingDir, { recursive: true, force: true, maxRetries: 3, retryDelay: 150 });
+              cleanupEmptyPendingRoot(deferStagingDir);
+            } catch (_) {}
+          }
+          const cleanPremiereMsg = String(userFriendlyError || errorOutput || '')
+            .replace(/^ERROR:\s*/i, '')
+            .replace(/^\[[^\]]+\]\s*[a-zA-Z0-9_-]{6,64}:\s*/, '')
+            .trim()
+            .substring(0, 120) || 'Henüz yayınlanmadı (Prömiyer)';
+          updateHistoryItem(video.id, {
+            status: 'upcoming',
+            duration: 'upcoming',
+            progress: 0,
+            speed: '',
+            eta: '',
+            error: cleanPremiereMsg
+          });
+          console.log(`[Downloader] Upcoming premiere deferred (not failed): ${video.title} (${cleanPremiereMsg})`);
+          addTerminalLog(`[Prömiyer Koruması] "${video.title}" henüz yayınlanmadı (${cleanPremiereMsg}). Hata listesine alınmadı, yayınlandığında indirilebilir.`, 'info');
+        } else if (isLiveProcessingError) {
           if (isDeferMerge && deferStagingDir && fs.existsSync(deferStagingDir)) {
             try {
               fs.rmSync(deferStagingDir, { recursive: true, force: true, maxRetries: 3, retryDelay: 150 });

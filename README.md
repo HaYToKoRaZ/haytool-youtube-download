@@ -473,6 +473,17 @@ Oynatıcı aktifken, aşağıdaki kısayollar ile oynatımı kontrol edebilirsin
 
 ---
 
+## 🔐 Code Signing Policy
+
+Free code signing provided by [SignPath.io](https://about.signpath.io/), certificate by [SignPath Foundation](https://signpath.org/).
+
+* **License:** Open-source under the [MIT License](LICENSE).
+* **Committers & Reviewers:** [HaYToKoRaZ](https://github.com/HaYToKoRaZ) (repository maintainer and release approver).
+* **Privacy Policy:** This program runs locally on the user's computer and does not collect or transmit personal telemetry or analytics to any third-party servers.
+* **Signed Artifacts:** Windows release executables (`Multimedia HaYTooL.exe` and Windows Setup installer) are built exclusively from this public GitHub repository via GitHub Actions (`Release CI/CD`) and signed automatically once SignPath Foundation approval is active.
+
+---
+
 ## 📞 Destek ve İletişim
 
 * **Ana Portföy & Tüm Uygulamalar:** [haytokoraz.github.io](https://haytokoraz.github.io/)

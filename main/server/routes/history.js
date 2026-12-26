@@ -981,6 +981,16 @@ router.post('/download-video', localhostOnly, async (req, res) => {
 
   const db = readDb();
   const existingItem = (db.history || []).find(h => h.id === targetVideoId || h.id === videoId);
+  if (existingItem && (existingItem.status === 'upcoming' || existingItem.duration === 'upcoming')) {
+    const schedMs = existingItem.upcomingStartTimestamp ? new Date(existingItem.upcomingStartTimestamp).getTime() : 0;
+    if (!schedMs || schedMs > Date.now()) {
+      return res.status(409).json({
+        success: false,
+        code: 'upcoming',
+        error: 'Bu video henüz yayınlanmadı (Prömiyer). Yayın zamanı geldiğinde indirilebilir.'
+      });
+    }
+  }
   const targetUrl = existingItem ? resolveItemDownloadUrl(existingItem) : (url || `https://www.youtube.com/watch?v=${targetVideoId}`);
 
   if (!targetUrl) {

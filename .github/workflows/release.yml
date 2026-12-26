@@ -7,11 +7,14 @@ on:
 
 permissions:
   contents: write
+  actions: read
 
 jobs:
   build-windows:
     name: Build Windows Release
     runs-on: windows-latest
+    env:
+      SIGNPATH_ENABLED: ${{ secrets.SIGNPATH_API_TOKEN != '' && secrets.SIGNPATH_ORG_ID != '' && secrets.SIGNPATH_PROJECT_SLUG != '' && secrets.SIGNPATH_SIGNING_POLICY_SLUG != '' }}
     steps:
       - name: Checkout Code
         uses: actions/checkout@v4
@@ -66,6 +69,27 @@ jobs:
           $trayExe = Join-Path $PWD 'tray-publish\Multimedia HaYTooL.exe'
           if (-not (Test-Path $trayExe)) { throw "Derlenmiş tray EXE bulunamadı." }
           Copy-Item -LiteralPath $trayExe -Destination 'main\Multimedia HaYTooL.exe' -Force
+
+      - name: Upload Unsigned Tray EXE for SignPath
+        if: ${{ env.SIGNPATH_ENABLED == 'true' }}
+        id: upload-tray-unsigned
+        uses: actions/upload-artifact@v4
+        with:
+          name: tray-exe-unsigned
+          path: main\Multimedia HaYTooL.exe
+          if-no-files-found: error
+
+      - name: Sign Tray EXE with SignPath Foundation
+        if: ${{ steps.upload-tray-unsigned.outcome == 'success' }}
+        uses: signpath/github-action-submit-signing-request@v1
+        with:
+          api-token: ${{ secrets.SIGNPATH_API_TOKEN }}
+          organization-id: ${{ secrets.SIGNPATH_ORG_ID }}
+          project-slug: ${{ secrets.SIGNPATH_PROJECT_SLUG }}
+          signing-policy-slug: ${{ secrets.SIGNPATH_SIGNING_POLICY_SLUG }}
+          github-artifact-id: ${{ steps.upload-tray-unsigned.outputs.artifact-id }}
+          output-artifact-directory: main
+          wait-for-completion: true
 
       - name: Build Windows backend executable
         run: |
@@ -144,6 +168,27 @@ jobs:
           if (-not $setupExe) { throw "Windows Setup EXE bulunamadı." }
           $setupName = "Multimedia-HaYTooL-$tag-Win-Setup-$date.exe"
           Move-Item -LiteralPath $setupExe.FullName -Destination (Join-Path $setupExe.DirectoryName $setupName)
+
+      - name: Upload Unsigned Setup Installer for SignPath
+        if: ${{ env.SIGNPATH_ENABLED == 'true' }}
+        id: upload-setup-unsigned
+        uses: actions/upload-artifact@v4
+        with:
+          name: setup-exe-unsigned
+          path: release/Multimedia-HaYTooL-*-Win-Setup-*.exe
+          if-no-files-found: error
+
+      - name: Sign Setup Installer with SignPath Foundation
+        if: ${{ steps.upload-setup-unsigned.outcome == 'success' }}
+        uses: signpath/github-action-submit-signing-request@v1
+        with:
+          api-token: ${{ secrets.SIGNPATH_API_TOKEN }}
+          organization-id: ${{ secrets.SIGNPATH_ORG_ID }}
+          project-slug: ${{ secrets.SIGNPATH_PROJECT_SLUG }}
+          signing-policy-slug: ${{ secrets.SIGNPATH_SIGNING_POLICY_SLUG }}
+          github-artifact-id: ${{ steps.upload-setup-unsigned.outputs.artifact-id }}
+          output-artifact-directory: release
+          wait-for-completion: true
 
       - name: Extract Release Notes
         run: |

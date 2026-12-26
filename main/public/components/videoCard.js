@@ -300,6 +300,39 @@ export function renderVideoGrid(gridElement, videosList, viewMode) {
             ${webActionBtnSvg}
           </button>
         `;
+      } else if (item.status === 'upcoming' || item.duration === 'upcoming') {
+        const errHint = (item.error && /sonra yay[ıi]nda|premieres\s+(in|on)|will\s+begin\s+in/i.test(item.error))
+          ? String(item.error).replace(/^ERROR:\s*/i, '').replace(/^\[[^\]]+\]\s*[a-zA-Z0-9_-]{6,64}:\s*/, '').trim()
+          : '';
+        let schedLabel = errHint;
+        if (!schedLabel && item.upcomingStartTimestamp) {
+          const schedMs = new Date(item.upcomingStartTimestamp).getTime();
+          if (!isNaN(schedMs) && schedMs > Date.now()) {
+            const diffMin = Math.round((schedMs - Date.now()) / 60000);
+            if (diffMin >= 1440) {
+              const d = Math.floor(diffMin / 1440);
+              schedLabel = (t.shorts_limit_hours === 'h') ? `In ${d}d` : `${d} gün sonra`;
+            } else if (diffMin >= 60) {
+              const h = Math.floor(diffMin / 60);
+              schedLabel = (t.shorts_limit_hours === 'h') ? `In ${h}h` : `${h} saat sonra`;
+            } else {
+              schedLabel = (t.shorts_limit_hours === 'h') ? `In ${Math.max(1, diffMin)}m` : `${Math.max(1, diffMin)} dk sonra`;
+            }
+          }
+        }
+        const badgeText = schedLabel || t.badge_upcoming_short || 'Yakında';
+        const upcomingTitle = schedLabel
+          ? `${t.badge_upcoming_title || 'Bu video henüz yayınlanmadı (Prömiyer). Yayınlandığında indirilebilir olacaktır.'} (${schedLabel})`
+          : (t.badge_upcoming_title || 'Bu video henüz yayınlanmadı (Prömiyer). Yayınlandığında indirilebilir olacaktır.');
+        statusHtml = `<span class="status-pill upcoming-badge" title="${escapeHtml(upcomingTitle)}" style="background: rgba(245, 158, 11, 0.14); border: 1px solid rgba(245, 158, 11, 0.35); color: #f59e0b; padding: 2px 7px; border-radius: 6px; font-size: 0.7rem; font-weight: 600; display: inline-flex; align-items: center; gap: 4px; white-space: nowrap;"><i data-lucide="clock" style="width: 11px; height: 11px;"></i><span>${escapeHtml(badgeText)}</span></span>`;
+        actionsHtml = `
+          <button class="btn-icon btn-action-upcoming" disabled title="${escapeHtml(upcomingTitle)}" aria-label="${escapeHtml(upcomingTitle)}" style="opacity: 0.55; cursor: not-allowed; color: #f59e0b;">
+            <i data-lucide="clock"></i>
+          </button>
+          <button class="btn-icon btn-action-yt" onclick="event.stopPropagation(); ${openWebAction}" title="${webActionBtnTitle}">
+            ${webActionBtnSvg}
+          </button>
+        `;
       } else if (item.status === 'failed') {
         const classified = classifyDownloadError(item.error || '', t);
         const tooltipText = `${classified.shortLabel}: ${classified.fullTooltip}`;
@@ -314,17 +347,6 @@ export function renderVideoGrid(gridElement, videosList, viewMode) {
         actionsHtml = `
           <button class="btn-icon btn-action-retry" onclick="downloadVideoManual('${ytId}')" title="${t.card_retry_download || 'Yeniden İndirmeyi Dene'}">
             <i data-lucide="rotate-ccw"></i>
-          </button>
-          <button class="btn-icon btn-action-yt" onclick="event.stopPropagation(); ${openWebAction}" title="${webActionBtnTitle}">
-            ${webActionBtnSvg}
-          </button>
-        `;
-      } else if (item.status === 'upcoming' || item.duration === 'upcoming') {
-        const upcomingTitle = t.badge_upcoming_title || 'Bu video henüz yayınlanmadı (Prömiyer). Yayınlandığında indirilebilir olacaktır.';
-        statusHtml = `<span class="status-dot-upcoming" title="${escapeHtml(upcomingTitle)}" style="display:inline-block;width:8px;height:8px;border-radius:50%;background:#f59e0b;box-shadow:0 0 6px rgba(245, 158, 11, 0.6);"></span>`;
-        actionsHtml = `
-          <button class="btn-icon btn-action-upcoming" disabled title="${escapeHtml(upcomingTitle)}" style="opacity: 0.7; cursor: not-allowed; color: #f59e0b;">
-            <i data-lucide="clock"></i>
           </button>
           <button class="btn-icon btn-action-yt" onclick="event.stopPropagation(); ${openWebAction}" title="${webActionBtnTitle}">
             ${webActionBtnSvg}
@@ -378,7 +400,7 @@ export function renderVideoGrid(gridElement, videosList, viewMode) {
 
       let durationText = item.duration || '';
       if (durationText === 'upcoming') {
-        durationText = t.shorts_limit_hours === 'h' ? 'Upcoming' : 'Yakında';
+        durationText = t.badge_upcoming_short || (t.shorts_limit_hours === 'h' ? 'Upcoming' : 'Yakında');
       } else if (durationText === 'live') {
         durationText = t.card_live || 'Canlı';
       }
