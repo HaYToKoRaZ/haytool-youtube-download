@@ -48,6 +48,25 @@ export function openVideoFromAutoDeleteModal(videoId, titleText) {
   }
 }
 
+function parseFileSizeToBytes(sizeStr) {
+  if (!sizeStr || typeof sizeStr !== 'string') return 0;
+  const m = sizeStr.trim().replace(',', '.').match(/^([\d.]+)\s*(TB|GB|MB|KB|B)\b/i);
+  if (!m) return 0;
+  const val = parseFloat(m[1]);
+  if (!Number.isFinite(val) || val <= 0) return 0;
+  const unit = m[2].toUpperCase();
+  const mult = { B: 1, KB: 1024, MB: 1024 ** 2, GB: 1024 ** 3, TB: 1024 ** 4 };
+  return Math.round(val * (mult[unit] || 0));
+}
+
+function formatTotalBytes(bytes) {
+  if (!Number.isFinite(bytes) || bytes <= 0) return '';
+  if (bytes >= 1024 ** 3) return `${(bytes / (1024 ** 3)).toFixed(2)} GB`;
+  if (bytes >= 1024 ** 2) return `${(bytes / (1024 ** 2)).toFixed(1)} MB`;
+  if (bytes >= 1024) return `${Math.max(1, Math.round(bytes / 1024))} KB`;
+  return `${Math.round(bytes)} B`;
+}
+
 /**
  * Süresi dolmuş videolar için toplu silme onay modalını açar ve videoları listeler.
  *
@@ -64,12 +83,20 @@ export function showAutoDeleteConfirmModal(videos) {
   window.pendingAutoDeleteVideos = list;
   if (list.length === 0) return;
 
+  const totalBytes = list.reduce((acc, v) => {
+    const b = Number(v?.fileSizeBytes);
+    if (Number.isFinite(b) && b > 0) return acc + b;
+    return acc + parseFileSizeToBytes(v?.fileSize);
+  }, 0);
+  const totalSizeStr = formatTotalBytes(totalBytes);
+  const sizeSuffix = totalSizeStr ? ` (${totalSizeStr})` : '';
+
   const localDb = _ctx.getLocalDb();
   const isEn = (localDb.settings && localDb.settings.lang === 'en') || (window.currentLang === 'en');
   if (countEl) {
     countEl.textContent = isEn
-      ? `${list.length} Expired Videos to Delete`
-      : `${list.length} Adet Süresi Dolan Video Silinecek`;
+      ? `${list.length} Expired Videos to Delete${sizeSuffix}`
+      : `${list.length} Adet Süresi Dolan Video Silinecek${sizeSuffix}`;
   }
 
   listEl.innerHTML = '';

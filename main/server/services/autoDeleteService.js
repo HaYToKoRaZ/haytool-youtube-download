@@ -11,6 +11,35 @@ import { isRemoteStatusProtected, isStartupRemoteScanPendingOrRunning } from './
 export { isRemoteStatusProtected };
 
 /**
+ * Video dosyasının diskteki gerçek bayt boyutunu ve okunabilir metnini döner.
+ *
+ * @param {object} item db.history video nesnesi
+ * @returns {{ fileSizeBytes: number, fileSize: string }}
+ */
+function resolveAutoDeleteFileSize(item) {
+  let fileSizeBytes = 0;
+  let fileSize = item?.fileSize || '';
+  if (item?.filePath) {
+    try {
+      const stat = fs.statSync(item.filePath);
+      if (stat && stat.isFile() && stat.size > 0) {
+        fileSizeBytes = stat.size;
+        if (!fileSize) {
+          if (fileSizeBytes >= 1024 * 1024 * 1024) {
+            fileSize = `${(fileSizeBytes / (1024 * 1024 * 1024)).toFixed(2)} GB`;
+          } else if (fileSizeBytes >= 1024 * 1024) {
+            fileSize = `${(fileSizeBytes / (1024 * 1024)).toFixed(1)} MB`;
+          } else {
+            fileSize = `${Math.max(1, Math.round(fileSizeBytes / 1024))} KB`;
+          }
+        }
+      }
+    } catch (_) {}
+  }
+  return { fileSizeBytes, fileSize };
+}
+
+/**
  * Bir video kaydının dosyasını ve yan dosyalarını (.jpg, .webp, .description, .srt, .vtt) diskten temizler.
  * 
  * @param {object} item db.history video nesnesi
@@ -267,15 +296,19 @@ export function checkAndProcessAutoDelete(downloadQueue) {
 
   if (requireConfirm) {
     // Arayüze toplu onay modalı için bildirim gönder
-    const payload = expiredItems.map(item => ({
-      id: item.id,
-      title: item.title,
-      channelName: item.channelName,
-      filePath: item.filePath,
-      fileSize: item.fileSize || '',
-      reason: getVideoAutoDeleteReason(item, db),
-      thumbnail: `/api/video/${item.id}/thumbnail`
-    }));
+    const payload = expiredItems.map(item => {
+      const { fileSizeBytes, fileSize } = resolveAutoDeleteFileSize(item);
+      return {
+        id: item.id,
+        title: item.title,
+        channelName: item.channelName,
+        filePath: item.filePath,
+        fileSize,
+        fileSizeBytes,
+        reason: getVideoAutoDeleteReason(item, db),
+        thumbnail: `/api/video/${item.id}/thumbnail`
+      };
+    });
 
     broadcast('auto_delete_pending', {
       videos: payload,
@@ -318,12 +351,14 @@ export function getPendingAutoDeleteVideos() {
   for (const item of (db.history || [])) {
     const remainingMs = getVideoRemainingMs(item, db);
     if (remainingMs !== null && remainingMs <= 0) {
+      const { fileSizeBytes, fileSize } = resolveAutoDeleteFileSize(item);
       expired.push({
         id: item.id,
         title: item.title,
         channelName: item.channelName,
         filePath: item.filePath,
-        fileSize: item.fileSize || '',
+        fileSize,
+        fileSizeBytes,
         reason: getVideoAutoDeleteReason(item, db),
         thumbnail: `/api/video/${item.id}/thumbnail`
       });
