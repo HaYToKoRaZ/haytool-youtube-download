@@ -200,12 +200,25 @@ jobs:
               Set-Content -Path release_notes.txt -Value "Otomatik sürüm notu bulunamadı." -Encoding UTF8
           }
 
+      - name: Generate Windows SHA256SUMS.txt
+        run: |
+          $artifacts = @()
+          $artifacts += Get-ChildItem -File -Filter "Multimedia-HaYTooL-*-Win-Portable-*.zip"
+          $artifacts += Get-ChildItem -Path release -File -Filter "Multimedia-HaYTooL-*-Win-Setup-*.exe"
+          $lines = foreach ($file in $artifacts) {
+            $hash = (Get-FileHash -LiteralPath $file.FullName -Algorithm SHA256).Hash.ToLowerInvariant()
+            "$hash  $($file.Name)"
+          }
+          [System.IO.File]::WriteAllLines((Join-Path $PWD 'SHA256SUMS.txt'), $lines, [System.Text.UTF8Encoding]::new($false))
+          Get-Content 'SHA256SUMS.txt'
+
       - name: Upload Windows Release
         uses: softprops/action-gh-release@v2
         with:
           files: |
             Multimedia-HaYTooL-*-Win-Portable-*.zip
             release/Multimedia-HaYTooL-*-Win-Setup-*.exe
+            SHA256SUMS.txt
           body_path: release_notes.txt
 
   build-linux-appimage:
@@ -302,9 +315,15 @@ jobs:
           # appimagetool'un kendisini sil (Releases sekmesine yüklenmemesi için)
           rm appimagetool-x86_64.AppImage
 
+      - name: Generate Linux SHA256SUMS-Linux.txt
+        run: |
+          sha256sum *.AppImage *.zsync > SHA256SUMS-Linux.txt
+          cat SHA256SUMS-Linux.txt
+
       - name: Upload Linux Release
         uses: softprops/action-gh-release@v2
         with:
           files: |
             *.AppImage
             *.zsync
+            SHA256SUMS-Linux.txt

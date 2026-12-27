@@ -473,14 +473,14 @@ Oynatıcı aktifken, aşağıdaki kısayollar ile oynatımı kontrol edebilirsin
 
 ---
 
-## 🔐 Code Signing Policy
+## 🔐 Code Signing & Build Integrity
 
-Free code signing provided by [SignPath.io](https://about.signpath.io/), certificate by [SignPath Foundation](https://signpath.org/).
+All Windows and Linux releases are built publicly from source via GitHub Actions (`Release CI/CD`).
 
 * **License:** Open-source under the [MIT License](LICENSE).
-* **Committers & Reviewers:** [HaYToKoRaZ](https://github.com/HaYToKoRaZ) (repository maintainer and release approver).
-* **Privacy Policy:** This program runs locally on the user's computer and does not collect or transmit personal telemetry or analytics to any third-party servers.
-* **Signed Artifacts:** Windows release executables (`Multimedia HaYTooL.exe` and Windows Setup installer) are built exclusively from this public GitHub repository via GitHub Actions (`Release CI/CD`) and signed automatically once SignPath Foundation approval is active.
+* **Maintainer:** [HaYToKoRaZ](https://github.com/HaYToKoRaZ).
+* **Privacy:** This program runs locally on your computer and does not collect or transmit personal telemetry or analytics.
+* **Signing Status:** Windows executables are currently **unsigned** (SmartScreen may show an "Unknown publisher" notice). Once the project meets open-source visibility requirements, automatic signing via [SignPath Foundation](https://signpath.org/) is already wired into `.github/workflows/release.yml`.
 
 ---
 
