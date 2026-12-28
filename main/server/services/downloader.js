@@ -1472,7 +1472,10 @@ export class DownloadQueue {
         const bitrate = video.audioBitrate || '320';
         args.push('-f', 'bestaudio/best', '--extract-audio', '--audio-format', 'mp3', '--audio-quality', `${bitrate}K`);
       } else {
-        args.push('-f', 'bestvideo+bestaudio/best');
+        // Bazı HLS master.m3u8 akışlarında vcodec/acodec 'unknown' gelir; bestvideo+bestaudio tek başına
+        // eşleşmeyip sessiz video akışına (/best) düşer. bv*[height>0]+ba*[vcodec=none] + --audio-multistreams
+        // ayrı ses akışını (ör. audio-tr_|_2CH) güvenle birleştirir.
+        args.push('--audio-multistreams', '-f', 'bestvideo+bestaudio/bv*[height>0]+ba*[vcodec=none]/best');
         if (hasWorkingFfmpeg) args.push('--merge-output-format', 'mp4');
       }
     } else if (video.customFormat) {

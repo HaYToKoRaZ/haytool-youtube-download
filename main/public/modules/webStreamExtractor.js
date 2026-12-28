@@ -455,11 +455,14 @@
     // Popüler siteler ve geçmişteki benzersiz domainler (vidmoly harici video barındırıcı olduğundan kaynak siteler barından çıkarıldı)
     const defaultSites = [
       { name: 'Dizipal', url: 'https://dizipal3009.com' },
+      { name: 'Dizipal Orjinal', url: 'https://dizipalorjinal36.com', externalOnly: true },
       { name: 'FullHDFilmizlesene', url: 'https://www.fullhdfilmizlesene.now' },
       { name: 'Jetfilmizle', url: 'https://jetfilmizle.app' },
       { name: 'HDFilmcehennemi', url: 'https://www.hdfilmcehennemi.nl' },
       { name: 'Filmmakinesi', url: 'https://filmmakinesi.to' }
     ];
+
+    const externalOnlyDomains = new Set(defaultSites.filter(s => s.externalOnly).map(s => getDomain(s.url)));
 
     const history = getRecentStreams();
     const favs = getFavorites();
@@ -486,17 +489,41 @@
     }
 
     if (bar) bar.style.display = 'flex';
-    chips.innerHTML = entries.map(([domain, fullUrl]) => `
-      <button type="button" class="btn btn-secondary btn-sm" onclick="window.openWebStreamSite('${encodeURIComponent(fullUrl)}')" title="${escapeHtml(domain)} anasayfasını dahili gezginde aç" style="padding: 3px 8px; font-size: 0.72rem; display: inline-flex; align-items: center; gap: 4px; border-radius: 6px; background: rgba(255,255,255,0.03);">
-        <i data-lucide="globe" style="width: 11px; height: 11px; color: var(--accent-primary);"></i>
+    chips.innerHTML = entries.map(([domain, fullUrl]) => {
+      const isExt = externalOnlyDomains.has(domain);
+      const clickHandler = isExt
+        ? `window.openWebStreamSiteExternal('${encodeURIComponent(fullUrl)}')`
+        : `window.openWebStreamSite('${encodeURIComponent(fullUrl)}')`;
+      const iconName = isExt ? 'external-link' : 'globe';
+      const titleTxt = isExt
+        ? `${domain} varsayılan tarayıcıda açılır (Next.js/CSP korumalı; HaYTooL eklentisi akışı yakalar)`
+        : `${domain} anasayfasını dahili gezginde aç`;
+      return `
+      <button type="button" class="btn btn-secondary btn-sm" onclick="${clickHandler}" title="${escapeHtml(titleTxt)}" style="padding: 3px 8px; font-size: 0.72rem; display: inline-flex; align-items: center; gap: 4px; border-radius: 6px; background: rgba(255,255,255,0.03);">
+        <i data-lucide="${iconName}" style="width: 11px; height: 11px; color: var(--accent-primary);"></i>
         <span>${escapeHtml(domain)}</span>
       </button>
-    `).join('');
+    `;
+    }).join('');
 
     if (typeof lucide !== 'undefined') lucide.createIcons();
   }
 
   let currentBrowsingUrl = '';
+
+  window.openWebStreamSiteExternal = async function (encodedUrl) {
+    const url = decodeURIComponent(encodedUrl);
+    if (!url) return;
+    try {
+      await fetch('/api/open-url', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ url })
+      });
+    } catch {
+      window.open(url, '_blank');
+    }
+  };
 
   window.openWebStreamSite = function (encodedUrl) {
     const url = decodeURIComponent(encodedUrl);

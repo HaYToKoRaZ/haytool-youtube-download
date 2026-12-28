@@ -76,6 +76,99 @@ public partial class App : System.Windows.Application
         catch {}
     }
 
+    private static Task HandleExtensionProtocolAsync(string rawArgs, bool waitForBackend)
+    {
+        return Task.Run(async () =>
+        {
+            try
+            {
+                string trimmed = rawArgs.Trim().Trim('"');
+                if (!Uri.TryCreate(trimmed, UriKind.Absolute, out Uri? uri)) return;
+                string action = uri.Host.ToLowerInvariant();
+                if (action != "open-stream" && action != "download") return;
+
+                var query = new System.Collections.Generic.Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+                string qStr = uri.Query.TrimStart('?');
+                foreach (string part in qStr.Split('&', StringSplitOptions.RemoveEmptyEntries))
+                {
+                    int eq = part.IndexOf('=');
+                    if (eq <= 0) continue;
+                    string k = Uri.UnescapeDataString(part.Substring(0, eq).Replace('+', ' '));
+                    string v = Uri.UnescapeDataString(part.Substring(eq + 1).Replace('+', ' '));
+                    query[k] = v;
+                }
+
+                string portStr = query.TryGetValue("port", out var pVal) && int.TryParse(pVal, out int pn) && pn > 0 ? pn.ToString() : "4141";
+                string baseUrl = $"http://127.0.0.1:{portStr}";
+                using var http = new System.Net.Http.HttpClient { Timeout = TimeSpan.FromSeconds(5) };
+
+                if (waitForBackend)
+                {
+                    bool ready = false;
+                    for (int i = 0; i < 40; i++)
+                    {
+                        try
+                        {
+                            var health = await http.GetAsync($"{baseUrl}/api/version");
+                            if (health.IsSuccessStatusCode)
+                            {
+                                ready = true;
+                                break;
+                            }
+                        }
+                        catch {}
+                        await Task.Delay(500);
+                    }
+                    if (!ready) return;
+                    if (action == "open-stream")
+                    {
+                        // WebView2, app.js ve SSE bağlantısının soğuk açılışta tam hazır olması için bekle
+                        await Task.Delay(3500);
+                    }
+                }
+
+                string pageUrl = query.TryGetValue("url", out var uVal) ? uVal : "";
+                string streamUrl = query.TryGetValue("stream", out var sVal) ? sVal : "";
+                string title = query.TryGetValue("title", out var tVal) ? tVal : "";
+                string referer = query.TryGetValue("referer", out var rVal) ? rVal : pageUrl;
+
+                string endpoint;
+                string jsonBody;
+                if (action == "download")
+                {
+                    endpoint = $"{baseUrl}/api/downloader/download";
+                    bool hasDirect = !string.IsNullOrEmpty(streamUrl);
+                    var payload = new System.Collections.Generic.Dictionary<string, object?>
+                    {
+                        ["url"] = hasDirect ? streamUrl : pageUrl,
+                        ["webUrl"] = pageUrl,
+                        ["referer"] = referer,
+                        ["title"] = string.IsNullOrEmpty(title) ? null : title,
+                        ["platform"] = hasDirect ? "webstream" : null,
+                        ["format"] = "video-best"
+                    };
+                    jsonBody = System.Text.Json.JsonSerializer.Serialize(payload);
+                }
+                else
+                {
+                    endpoint = $"{baseUrl}/api/tools/open-web-stream";
+                    var payload = new System.Collections.Generic.Dictionary<string, object?>
+                    {
+                        ["url"] = pageUrl,
+                        ["directMediaUrl"] = string.IsNullOrEmpty(streamUrl) ? null : streamUrl,
+                        ["title"] = string.IsNullOrEmpty(title) ? null : title,
+                        ["referer"] = referer
+                    };
+                    jsonBody = System.Text.Json.JsonSerializer.Serialize(payload);
+                }
+
+                using var content = new System.Net.Http.StringContent(jsonBody, System.Text.Encoding.UTF8, "application/json");
+                await http.PostAsync(endpoint, content);
+            }
+            catch {}
+        });
+    }
+
     private static string? ResolveEffectiveCliCommand(string rawArgs)
     {
         if (!TrayManager.IsHeadlessCliCommand(rawArgs)) return null;
@@ -171,6 +264,12 @@ public partial class App : System.Windows.Application
             try
             {
                 try { File.AppendAllText(dbgPath, $"[{DateTime.Now}] Second instance started with args: '{rawArgs}'\n"); } catch {}
+
+                if (rawArgs.StartsWith("haytool://open-stream", StringComparison.OrdinalIgnoreCase) ||
+                    rawArgs.StartsWith("haytool://download", StringComparison.OrdinalIgnoreCase))
+                {
+                    _ = HandleExtensionProtocolAsync(rawArgs, waitForBackend: false);
+                }
 
                 // haytool://play/{videoId} veya /play/{videoId} çağrısını backend'e de HTTP ile ilet
                 if (rawArgs.StartsWith("haytool://play/", StringComparison.OrdinalIgnoreCase) ||
@@ -342,6 +441,13 @@ public partial class App : System.Windows.Application
         bool silentCookieMode = e.Args != null && e.Args.Any(a => a.Equals("--silent-cookie-refresh", StringComparison.OrdinalIgnoreCase) || a.Equals("REFRESH_COOKIES", StringComparison.OrdinalIgnoreCase));
         bool isTrayOnly = e.Args != null && e.Args.Any(a => a.Equals("--tray-only", StringComparison.OrdinalIgnoreCase) || a.Equals("--minimized", StringComparison.OrdinalIgnoreCase) || a.Equals("/minimized", StringComparison.OrdinalIgnoreCase));
         string? startupCliCmd = (e.Args != null && e.Args.Length > 0) ? ResolveEffectiveCliCommand(rawArgs) : null;
+
+        if (!string.IsNullOrEmpty(rawArgs) &&
+            (rawArgs.StartsWith("haytool://open-stream", StringComparison.OrdinalIgnoreCase) ||
+             rawArgs.StartsWith("haytool://download", StringComparison.OrdinalIgnoreCase)))
+        {
+            _ = HandleExtensionProtocolAsync(rawArgs, waitForBackend: true);
+        }
 
         // Uygulama kapalıyken geçersiz/bilinmeyen CLI komutu girildiyse veya pano boşsa pencere açmadan çık
         if (e.Args != null && e.Args.Length > 0 && startupCliCmd != null && startupCliCmd.Length == 0)

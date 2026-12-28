@@ -197,6 +197,42 @@
       </div>
     </div>
 
+    <!-- 3. Tema Seçeneği -->
+    <div class="form-group">
+      <label for="sel-theme" id="lbl-theme">Tema (Bildirim ve Ayarlar)</label>
+      <select id="sel-theme" class="input-control" style="cursor:pointer;">
+        <option value="auto">Otomatik (Sistem)</option>
+        <option value="dark">Koyu</option>
+        <option value="light">Açık</option>
+      </select>
+    </div>
+
+    <!-- 4. Akış Yakalama Bildirimleri -->
+    <div class="form-group">
+      <label style="display:flex; align-items:center; justify-content:space-between; cursor:pointer;">
+        <span id="lbl-stream-notify">Video Akışı Bildirimleri</span>
+        <span style="display:inline-flex; align-items:center; gap:8px;">
+          <button type="button" id="btn-test-notify" style="padding:3px 8px; border-radius:6px; border:1px solid var(--border-color); background:#1e293b; color:var(--accent-color); font-size:0.74rem; cursor:pointer;">Test</button>
+          <input type="checkbox" id="chk-stream-notify" checked style="width:16px; height:16px; accent-color: var(--accent-color); cursor:pointer;">
+        </span>
+      </label>
+      <div class="hint" id="hint-stream-notify">Tarayıcıda video akışı (.m3u8/.mp4) yakalandığında uygulamada açmak için bildirim gösterir.</div>
+
+      <div id="notify-snooze-banner" style="display:none; margin-top:8px; padding:8px 10px; border-radius:8px; background:rgba(245,158,11,0.12); border:1px solid rgba(245,158,11,0.3); color:#fbbf24; font-size:0.78rem; align-items:center; justify-content:space-between; gap:8px;">
+        <span id="txt-snooze-status">Bildirimler susturuldu.</span>
+        <button type="button" id="btn-clear-snooze" style="padding:3px 8px; border-radius:6px; border:1px solid rgba(245,158,11,0.4); background:rgba(245,158,11,0.2); color:#fde68a; font-size:0.74rem; cursor:pointer;">Şimdi Aç</button>
+      </div>
+
+      <div style="margin-top:12px;">
+        <label for="inp-exclude-domain" id="lbl-exclude-domains" style="font-size:0.8rem;">Bildirim Dışlama Listesi (Siteler)</label>
+        <div style="display:flex; gap:6px; margin-top:4px;">
+          <input type="text" id="inp-exclude-domain" class="input-control" placeholder="örnek: example.com" style="flex:1;">
+          <button type="button" id="btn-add-exclude" style="padding:0 12px; border-radius:8px; border:1px solid var(--border-color); background:#1e293b; color:var(--text-main); font-size:0.82rem; font-weight:600; cursor:pointer;">Ekle</button>
+        </div>
+        <div id="excluded-domains-list" style="display:flex; flex-wrap:wrap; gap:6px; margin-top:8px;"></div>
+      </div>
+    </div>
+
     <!-- Kaydet Butonu -->
     <button type="button" class="btn-save" id="btn-save">Ayarları Kaydet</button>
     <div class="toast" id="save-toast">Ayarlar başarıyla kaydedildi!</div>

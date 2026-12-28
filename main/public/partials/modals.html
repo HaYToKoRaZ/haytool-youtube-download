@@ -293,8 +293,8 @@
 
   <!-- DNS Sorgulayıcı Modalı -->
   <!-- Aktif DNS Sunucusu Modalı -->
-  <div id="dns-lookup-modal" class="modal hidden" role="dialog" aria-modal="true" aria-labelledby="dns-modal-title" style="z-index: 10500;">
-    <div class="modal-content card" style="max-width: 600px; width: 95%; border-radius: 18px; background: rgba(18,14,34,0.97); border: 1px solid rgba(99,102,241,0.25); backdrop-filter: blur(24px); box-shadow: 0 8px 40px rgba(0,0,0,0.6), 0 0 0 1px rgba(99,102,241,0.12); cursor: default;">
+  <div id="dns-lookup-modal" class="modal hidden" role="dialog" aria-modal="true" aria-labelledby="dns-modal-title" style="position: fixed; inset: 0; z-index: 20000; padding: 20px; align-items: center; justify-content: center;">
+    <div class="modal-content card dns-modal-card" style="max-width: 1220px; width: 96%; max-height: calc(100vh - 40px); display: flex; flex-direction: column; border-radius: 16px; backdrop-filter: blur(24px); cursor: default; overflow: hidden; position: relative; z-index: 20001;">
       <div class="modal-header" style="padding: 18px 22px 14px; border-bottom: 1px solid rgba(99,102,241,0.15); display: flex; align-items: center; gap: 12px;">
         <div style="width: 38px; height: 38px; border-radius: 10px; background: rgba(56,189,248,0.12); display: flex; align-items: center; justify-content: center; color: #38bdf8;">
           <i data-lucide="network" style="width: 20px; height: 20px;"></i>
@@ -308,7 +308,7 @@
         </button>
       </div>
 
-      <div style="padding: 22px;">
+      <div style="padding: 12px 16px; overflow-y: auto; flex: 1;">
         <!-- Yükleniyor Göstergesi -->
         <div id="dns-loading" style="text-align: center; padding: 32px 16px; color: #94a3b8;">
           <i data-lucide="loader-2" style="width: 32px; height: 32px; animation: spin 1s linear infinite; display: inline-block; color: #38bdf8;"></i>
@@ -370,13 +370,39 @@
           </div>
 
           <!-- Alt Butonlar -->
-          <div style="display: flex; gap: 10px; margin-top: 6px;">
-            <button onclick="detectActiveDns()" style="flex: 1; background: linear-gradient(135deg, #3b82f6, #38bdf8); border: none; border-radius: 10px; padding: 11px 18px; color: #fff; font-weight: 600; font-size: 0.875rem; cursor: pointer; display: flex; align-items: center; justify-content: center; gap: 8px;">
+          <div style="display: flex; gap: 10px; margin-top: 2px;">
+            <button onclick="detectActiveDns()" style="flex: 1; background: linear-gradient(135deg, #3b82f6, #38bdf8); border: none; border-radius: 10px; padding: 10px 18px; color: #fff; font-weight: 600; font-size: 0.875rem; cursor: pointer; display: flex; align-items: center; justify-content: center; gap: 8px;">
               <i data-lucide="refresh-cw" style="width: 15px; height: 15px;"></i> Yeniden Test Et
             </button>
-            <button onclick="copyDnsInfo()" style="background: rgba(99,102,241,0.12); border: 1px solid rgba(99,102,241,0.3); border-radius: 10px; padding: 11px 16px; color: #a5b4fc; font-weight: 600; font-size: 0.875rem; cursor: pointer; display: flex; align-items: center; justify-content: center; gap: 6px;">
+            <button onclick="copyDnsInfo()" style="background: rgba(99,102,241,0.12); border: 1px solid rgba(99,102,241,0.3); border-radius: 10px; padding: 10px 16px; color: #a5b4fc; font-weight: 600; font-size: 0.875rem; cursor: pointer; display: flex; align-items: center; justify-content: center; gap: 6px;">
               <i data-lucide="copy" style="width: 15px; height: 15px;"></i> Kopyala
             </button>
+          </div>
+
+          <!-- DNS Hız Testi (Ping Sıralaması) -->
+          <div class="dns-ping-section">
+            <div class="dns-ping-header">
+              <div class="dns-ping-title-group">
+                <span class="dns-ping-icon"><i data-lucide="gauge" style="width: 16px; height: 16px;"></i></span>
+                <div>
+                  <div class="dns-ping-title" id="dns-ping-title">DNS Hız Testi (Ping)</div>
+                  <div class="dns-ping-subtitle" id="dns-ping-subtitle">22 DNS sunucusu • Aktif olan en üstte, kalanlar hıza göre sıralı</div>
+                </div>
+              </div>
+              <div class="dns-ping-actions">
+                <span class="dns-ping-best hidden" id="dns-ping-best"></span>
+                <button type="button" class="dns-ping-retry-btn" id="dns-flush-btn" onclick="flushSystemDns()" title="Windows DNS önbelleğini temizle (ipconfig /flushdns)" style="border-color: rgba(245, 158, 11, 0.38); background: rgba(245, 158, 11, 0.12); color: #fcd34d;">
+                  <i data-lucide="trash-2" style="width: 13px; height: 13px;"></i>
+                  <span id="dns-flush-text">DNS Temizle</span>
+                </button>
+                <button type="button" class="dns-ping-retry-btn" id="dns-ping-retry-btn" onclick="runDnsPingTest()">
+                  <i data-lucide="zap" style="width: 13px; height: 13px;"></i>
+                  <span id="dns-ping-retry-text">Tekrar Ping At</span>
+                </button>
+              </div>
+            </div>
+
+            <div class="dns-ping-list" id="dns-ping-list"></div>
           </div>
         </div>
       </div>

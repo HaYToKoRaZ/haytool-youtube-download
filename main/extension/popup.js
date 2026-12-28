@@ -215,6 +215,8 @@ async function checkBackendAndVersion() {
       const data = await res.json();
       statusDot.className = 'status-dot online';
       statusText.textContent = getMessage('statusConnected', `Uygulamaya Bağlı (${BACKEND_PORT})`);
+      const launchBtn = document.getElementById('btn-launch-app');
+      if (launchBtn) launchBtn.classList.add('hidden');
 
       const serverVer = data.version || CURRENT_EXT_VERSION;
       if (serverVer !== CURRENT_EXT_VERSION) {
@@ -226,7 +228,29 @@ async function checkBackendAndVersion() {
   } catch (e) {}
   statusDot.className = 'status-dot offline';
   statusText.textContent = getMessage('statusDisconnected', 'Uygulama Kapalı');
+  const launchBtn = document.getElementById('btn-launch-app');
+  if (launchBtn) launchBtn.classList.remove('hidden');
   return false;
+}
+
+const _btnLaunchApp = document.getElementById('btn-launch-app');
+if (_btnLaunchApp) {
+  _btnLaunchApp.addEventListener('click', () => {
+    _btnLaunchApp.disabled = true;
+    _btnLaunchApp.textContent = '...';
+    chrome.tabs.create({ url: 'haytool://open', active: true }, (tab) => {
+      if (tab && tab.id) {
+        setTimeout(() => chrome.tabs.remove(tab.id).catch(() => {}), 3000);
+      }
+    });
+    setTimeout(async () => {
+      const ok = await checkBackendAndVersion();
+      if (!ok) {
+        _btnLaunchApp.disabled = false;
+        _btnLaunchApp.textContent = 'Aç';
+      }
+    }, 3500);
+  });
 }
 
 // Aktif Sekmeyi Analiz Et (YouTube, TikTok, X, Instagram, Facebook)

@@ -2530,3 +2530,75 @@ router.post('/tools/open-web-stream', localhostOnly, (req, res) => {
     res.status(500).json({ success: false, error: err.message });
   }
 });
+
+/**
+ * Verilen IPv4 DNS adreslerine paralel ICMP ping atarak gecikme (ms) sonuçlarını döndürür.
+ * @name POST /api/tools/dns-ping
+ */
+router.post('/tools/dns-ping', localhostOnly, async (req, res) => {
+  try {
+    const rawIps = Array.isArray(req.body?.ips) ? req.body.ips : [];
+    const ipv4Re = /^(?:25[0-5]|2[0-4]\d|1?\d?\d)(?:\.(?:25[0-5]|2[0-4]\d|1?\d?\d)){3}$/;
+    const uniqueIps = [...new Set(rawIps.map(ip => String(ip || '').trim()).filter(ip => ipv4Re.test(ip)))].slice(0, 30);
+
+    if (uniqueIps.length === 0) {
+      return res.status(400).json({ success: false, error: 'Geçerli IPv4 adresi bulunamadı.' });
+    }
+
+    const isWin = process.platform === 'win32';
+    const pingOne = (ip) => new Promise((resolve) => {
+      const args = isWin ? ['-n', '2', '-w', '1000', ip] : ['-c', '2', '-W', '1', ip];
+      execFile('ping', args, { timeout: 3500, windowsHide: true }, (err, stdout) => {
+        const out = String(stdout || '');
+        // Windows EN/TR ortalama süresi: "Average = 12ms" / "Ortalama = 12ms"
+        const avgMatch = out.match(/(?:Average|Ortalama)\s*=\s*(\d+(?:[.,]\d+)?)\s*ms/i);
+        if (avgMatch) {
+          return resolve({ ip, ms: Math.max(1, Math.round(parseFloat(avgMatch[1].replace(',', '.')))), status: 'ok' });
+        }
+        // Linux/macOS: "rtt min/avg/max/mdev = 10.1/12.3/14.5/1.2 ms"
+        const unixAvg = out.match(/=\s*[\d.]+\/([\d.]+)\/[\d.]+\/[\d.]+\s*ms/i);
+        if (unixAvg) {
+          return resolve({ ip, ms: Math.max(1, Math.round(parseFloat(unixAvg[1]))), status: 'ok' });
+        }
+        // Tekil yanıt süresi fallback: "time=12ms", "time<1ms", "süre=12ms", "süre<1ms"
+        const singleMatch = [...out.matchAll(/(?:time|s[üu]re)\s*([=<])\s*(\d+(?:[.,]\d+)?)\s*ms/gi)];
+        if (singleMatch.length > 0) {
+          const vals = singleMatch.map(m => m[1] === '<' ? 1 : parseFloat(m[2].replace(',', '.')));
+          const avg = vals.reduce((a, b) => a + b, 0) / vals.length;
+          return resolve({ ip, ms: Math.max(1, Math.round(avg)), status: 'ok' });
+        }
+        resolve({ ip, ms: null, status: err ? 'timeout' : 'timeout' });
+      });
+    });
+
+    const results = await Promise.all(uniqueIps.map(pingOne));
+    res.json({ success: true, results });
+  } catch (err) {
+    res.status(500).json({ success: false, error: err.message });
+  }
+});
+
+/**
+ * Sistemin DNS önbelleğini temizler (Windows: ipconfig /flushdns).
+ * @name POST /api/tools/dns-flush
+ */
+router.post('/tools/dns-flush', localhostOnly, (req, res) => {
+  const isWin = process.platform === 'win32';
+  const isMac = process.platform === 'darwin';
+  const cmd = isWin ? 'ipconfig' : (isMac ? 'dscacheutil' : 'resolvectl');
+  const args = isWin ? ['/flushdns'] : (isMac ? ['-flushcache'] : ['flush-caches']);
+
+  execFile(cmd, args, { timeout: 5000, windowsHide: true }, (err, stdout, stderr) => {
+    if (err) {
+      return res.status(500).json({
+        success: false,
+        error: String(stderr || stdout || err.message || 'DNS önbelleği temizlenemedi.').trim()
+      });
+    }
+    res.json({
+      success: true,
+      message: 'DNS önbelleği başarıyla temizlendi.',
+      output: String(stdout || '').trim()
+    });
+  });
+});
